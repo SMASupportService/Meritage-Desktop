@@ -1,0 +1,29 @@
+{
+  "name": "bluebook-search",
+  "version": "1.0.0",
+  "description": "Search The Blue Book by trade and location, save to PostgreSQL",
+  "scripts": {
+    "db:setup": "tsx bluebook-search.ts --setup",
+    "search": "tsx bluebook-search.ts",
+    "search:all": "tsx bluebook-search.ts --location all --trades all",
+    "details": "tsx bluebook-search.ts --fill-details",
+    "emails": "tsx bluebook-search.ts --emails",
+    "all": "npm run search:all && npm run details && npm run emails",
+    "agent": "tsx bluebook-agent.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
+    "cheerio": "^1.2.0",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  },
+  "type": "module"
+}

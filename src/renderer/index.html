@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+  <title>Meritage Desktop</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <nav class="sidebar">
+    <div class="brand">Meritage<span>Desktop</span></div>
+    <div class="nav-group">Blue Book</div>
+    <button class="nav active" data-view="run">Run jobs</button>
+    <button class="nav" data-view="companies">Companies</button>
+    <button class="nav" data-view="settings">Settings</button>
+    <div class="job-status" id="jobStatus">Idle</div>
+  </nav>
+
+  <main>
+    <!-- Run jobs -->
+    <section class="view active" id="view-run">
+      <header class="view-head">
+        <h1>Blue Book jobs</h1>
+        <button class="ghost" id="refreshStats">Refresh</button>
+      </header>
+      <div class="notice warn hidden" id="toolsBanner">
+        <span id="toolsBannerText"></span>
+        <button class="ghost small" id="openToolsSettings">Open Settings</button>
+      </div>
+      <div class="stats" id="stats"></div>
+      <div class="notice error hidden" id="runError"></div>
+
+      <div class="cards">
+        <form class="card" data-job="search">
+          <h2><span class="step">1</span> Search</h2>
+          <p>Find companies by trade and location on The Blue Book and save new ones.</p>
+          <label>Location
+            <input name="location" list="locationList" placeholder="california, texas, 9,33, socal…" required>
+          </label>
+          <label>Trades
+            <input name="trades" list="tradeList" placeholder="engineering, surveyors, 1750…" required>
+          </label>
+          <div class="row">
+            <label>Max pages <input name="maxPages" type="number" min="1" placeholder="all"></label>
+            <label>Delay (s) <input name="delay" type="number" min="0" placeholder="2"></label>
+          </div>
+          <label class="check"><input name="details" type="checkbox"> Fetch profile details during search</label>
+          <button type="submit">Run search</button>
+        </form>
+
+        <form class="card" data-job="details">
+          <h2><span class="step">2</span> Fill details</h2>
+          <p>Fetch city, phone, website and trades for saved companies not checked yet.</p>
+          <div class="row">
+            <label>Limit <input name="limit" type="number" min="1" placeholder="all"></label>
+            <label>Delay (s) <input name="delay" type="number" min="0" placeholder="2"></label>
+          </div>
+          <button type="submit">Fill details</button>
+        </form>
+
+        <form class="card" data-job="emails">
+          <h2><span class="step">3</span> Find emails</h2>
+          <p>Visit company websites and save the email addresses published there.</p>
+          <div class="row">
+            <label>Limit <input name="limit" type="number" min="1" placeholder="all"></label>
+            <label>Delay (s) <input name="delay" type="number" min="0" placeholder="1"></label>
+          </div>
+          <label class="check"><input name="recheck" type="checkbox"> Recheck companies already checked</label>
+          <button type="submit">Find emails</button>
+        </form>
+
+        <form class="card" data-job="agent">
+          <h2><span class="step">4</span> Research agent</h2>
+          <p id="agentDesc">Claude searches the web for companies still missing a website or email. <strong>Uses the Claude API and costs money.</strong></p>
+          <div class="row">
+            <label>Limit <input name="limit" type="number" min="1" placeholder="all"></label>
+            <label>Concurrency <input name="concurrency" type="number" min="1" max="10" placeholder="3"></label>
+          </div>
+          <label class="check"><input name="recheck" type="checkbox"> Redo companies already researched</label>
+          <button type="submit">Run agent</button>
+        </form>
+      </div>
+
+      <div class="log-panel">
+        <div class="log-head">
+          <span>Output</span>
+          <div>
+            <button class="ghost small" id="setupDb">Set up database</button>
+            <button class="ghost small" id="clearLog">Clear</button>
+            <button class="danger small" id="stopJob" disabled>Stop</button>
+          </div>
+        </div>
+        <pre id="log"></pre>
+      </div>
+
+      <datalist id="locationList"></datalist>
+      <datalist id="tradeList"></datalist>
+    </section>
+
+    <!-- Companies -->
+    <section class="view" id="view-companies">
+      <header class="view-head">
+        <h1>Companies</h1>
+        <div class="toolbar">
+          <input id="companySearch" type="search" placeholder="Search name, city, email, website">
+          <select id="companyFilter">
+            <option value="all">All</option>
+            <option value="email">With email</option>
+            <option value="no-email">No email</option>
+            <option value="no-website">No website</option>
+          </select>
+          <button class="ghost" id="exportCsv">Export CSV</button>
+        </div>
+      </header>
+      <div class="notice error hidden" id="companiesError"></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Company</th><th>Location</th><th>Phone</th><th>Website</th><th>Emails</th><th>Trades</th></tr>
+          </thead>
+          <tbody id="companyRows"></tbody>
+        </table>
+      </div>
+      <div class="pager">
+        <span id="companyCount"></span>
+        <div>
+          <button class="ghost small" id="prevPage">Previous</button>
+          <button class="ghost small" id="nextPage">Next</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Settings -->
+    <section class="view" id="view-settings">
+      <header class="view-head"><h1>Settings</h1></header>
+
+      <div class="settings">
+        <div class="section-head">
+          <h2>Required tools</h2>
+          <button class="ghost small" id="recheckTools">Check again</button>
+        </div>
+        <div class="tools hidden" id="brewRow">
+          <span class="tool-dot bad"></span>
+          <span class="tool-text">Homebrew is needed to install the other tools on a Mac. Its installer opens in Terminal and asks for your Mac password; click Check again when it's done.</span>
+          <span class="tool-actions">
+            <button class="small" id="installBrew">Install Homebrew</button>
+          </span>
+        </div>
+        <div class="tools" id="pgRow">
+          <span class="tool-dot" id="pgDot"></span>
+          <span class="tool-text"><strong>PostgreSQL</strong> <span id="pgStatus">Checking…</span></span>
+          <span class="tool-actions">
+            <input id="pgPassword" class="hidden" type="password" autocomplete="new-password"
+                   placeholder="New database password" title="At least 8 letters, digits, dots, dashes or underscores">
+            <button class="small hidden" id="installPg">Install PostgreSQL</button>
+          </span>
+        </div>
+        <div class="tools" id="ollamaRow">
+          <span class="tool-dot" id="ollamaDot"></span>
+          <span class="tool-text"><strong>Ollama + Qwen</strong> <span id="ollamaStatus">Checking…</span></span>
+          <span class="tool-actions">
+            <button class="small hidden" id="installOllama">Install Ollama + Qwen</button>
+            <button class="small hidden" id="startOllama">Start Ollama</button>
+            <button class="small hidden" id="pullModel">Download Qwen</button>
+            <button class="ghost small hidden" id="getOllamaKey">Get a search key</button>
+          </span>
+        </div>
+        <div class="tools" id="nodeRow">
+          <span class="tool-dot" id="nodeDot"></span>
+          <span class="tool-text"><strong>Node.js</strong> <span id="nodeStatus">Checking…</span></span>
+          <span class="tool-actions">
+            <button class="small hidden" id="installNode">Install Node.js</button>
+          </span>
+        </div>
+        <pre class="tool-log hidden" id="toolLog"></pre>
+        <h2 class="section-title">Connection and research agent</h2>
+      </div>
+
+      <form class="settings" id="settingsForm">
+        <label>PostgreSQL connection string
+          <input name="databaseUrl" placeholder="postgres://postgres@localhost:5432/bluebook">
+          <small>Windows installs usually need a password: postgres://postgres:PASSWORD@localhost:5432/bluebook.</small>
+        </label>
+        <label>Node.js executable (optional)
+          <input name="nodePath" placeholder="Leave empty to use the Node.js built into the app">
+        </label>
+        <label>Research agent model
+          <select name="agentProvider">
+            <option value="claude">Claude (Anthropic API, paid per use)</option>
+            <option value="qwen">Qwen (runs on this computer with Ollama)</option>
+          </select>
+        </label>
+        <div class="settings-group" id="claudeSettings">
+          <label>Anthropic API key
+            <input name="apiKey" type="password" autocomplete="off" placeholder="sk-ant-…">
+            <small id="apiKeyState"></small>
+          </label>
+          <label class="check"><input name="clearApiKey" type="checkbox"> Remove saved API key</label>
+        </div>
+        <div class="settings-group hidden" id="qwenSettings">
+          <label>Qwen model
+            <input name="qwenModel" placeholder="qwen3.5:9b">
+            <small>Any Ollama model that supports tools. Larger models match companies better but run slower.</small>
+          </label>
+          <label>Ollama address
+            <input name="ollamaHost" placeholder="http://localhost:11434">
+          </label>
+          <label>Ollama API key (for web search)
+            <input name="ollamaApiKey" type="password" autocomplete="off">
+            <small id="ollamaKeyState"></small>
+          </label>
+          <label class="check"><input name="clearOllamaApiKey" type="checkbox"> Remove saved Ollama key</label>
+        </div>
+        <div class="row tight">
+          <button type="submit">Save</button>
+          <span class="saved hidden" id="savedMsg">Saved</span>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <script src="renderer.js"></script>
+</body>
+</html>
