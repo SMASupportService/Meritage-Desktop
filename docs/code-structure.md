@@ -112,7 +112,7 @@ preload.js ──IPC──► ipc.js ─► services/*.service.js ─► lib/*.j
 | `services/companies.service.js` | The `pg` pool; Run jobs counts (`stats`), the Companies list, CSV export |
 | `services/crm.service.js` | The Orchard CRM connection: sign in / out, the encrypted token (`crm-session.json`), downloading every contact and syncing changes, saving contact edits, deal history, saving research changes to a chosen environment (`pushChanges`) |
 | `services/autorun.service.js` | The automatic run: opening at login (Windows login item, Mac LaunchAgent) and running the chosen services one after another (3.4.4) |
-| `services/contactResearch.service.js` | The Contacts research agent: picks contacts, runs Claude Code per contact, keeps the suggestions for review (3.4.2) |
+| `services/contactResearch.service.js` | The Contacts research agent: picks contacts, runs the chosen agent (Qwen or Claude Code) per contact, keeps the suggestions for review (3.4.2) |
 | `services/tools/` | Required tools: `system.service.js` (winget, Homebrew), `postgres.service.js`, `ollama.service.js`, `node.service.js`, `claude-code.service.js`, and `tools.service.js` which gathers them for Settings |
 | `lib/settings.js` | Defaults, `applyInput` (what a Settings save may change), `publicView` (what the page may see: never the keys), `scriptEnv` (the scripts' environment) |
 | `lib/jobs.js` | `buildJob`: the allowed jobs and their command-line arguments |
@@ -120,6 +120,7 @@ preload.js ──IPC──► ipc.js ─► services/*.service.js ─► lib/*.j
 | `lib/crm.js` | The CRM environments (`crmEnvironments`, `defaultCrmEnvironment`) and address (`apiBase`), its error messages, which fields an edit changed, contact search and sync merging |
 | `services/email.service.js` | The Email page: checks Claude's Gmail connector, runs the read-only inbox scan through Claude Code page by page, results in memory, CSV export (3.4.3) |
 | `services/tools/claudeCode.runner.js` | Runs `claude -p` headless on the user's plan (finds the command, strips API keys, prompt on stdin, JSON answer); shared by the research agent and the Email page |
+| `services/tools/qwen.runner.js` | One question for the local Qwen model with web search and a JSON answer (`askQwen` from the Blue Book agent, with the Qwen settings); used by the Contacts research agent |
 | `lib/emailScan.js` | Email rules: search phrases, the connector state from `claude mcp list`, the per-page prompt and answer schema, checking answers, Gmail links, firm from domain, CSV |
 | `lib/autorun.js` | Automatic run rules: its settings (`cleanAutorun`), the steps and why one is skipped (`autorunSteps`), the login launch arguments, the LaunchAgent plist, the notification text |
 | `lib/contactResearch.js` | Research agent rules: candidates, type from deal history, prompt and answer schema, checking answers, matching a contact across CRMs, what an approval may change |
@@ -230,6 +231,14 @@ expired or revoked) signs the app out.
    (`RESULT_SCHEMA`). The prompt carries the contact, its notes (overview, call notes, notes) and
    the deal history. Two contacts run at once; each has 5 minutes. Claude Code not signed in or
    out of plan usage stops the run.
+
+   **Qwen instead.** When Settings' research agent is Qwen, the same prompt, `SYSTEM` and
+   `RESULT_SCHEMA` go to the local Qwen model through `tools/qwen.runner.js`, which reuses the Blue
+   Book agent's Qwen loop (`askQwen`, with web_search and web_fetch, and the Qwen settings: model,
+   Ollama address, Ollama search or free search). One contact runs at a time; Ollama down, the model
+   missing, or search refused stops the run. Any other choice (Claude Code or the Claude API) uses
+   Claude Code here. The PE outreach scan always uses Claude Code: only Claude's Gmail connector can
+   read the inbox.
 4. **Review.** Only valid values that differ from the CRM's are shown (`suggestionsFrom`), with the
    reason and source. Nothing is approved until the user ticks it; values can be corrected first.
 5. **Save.** The approved fields (only `email`, `phone`, `contact_type`: `cleanApproval`) go to the

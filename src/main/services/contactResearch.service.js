@@ -1,5 +1,5 @@
-// The Contacts research agent: for the contacts in the current list, Claude Code (the `claude`
-// command, on the user's Claude plan) searches the web by company name for a missing email or
+// The Contacts research agent: for the contacts in the current list, the research agent chosen in
+// Settings (Qwen on this computer through Ollama, or else Claude Code on the user's Claude plan) searches the web by company name for a missing email or
 // phone and suggests a contact type from the CRM's deal history, notes and the company. Nothing
 // is saved here: suggestions wait for the user's review, then crm.pushChanges saves the approved
 // ones. The run's state is sent to the window as "research:update" events.
@@ -7,22 +7,33 @@ const { BrowserWindow } = require("electron");
 const crm = require("./crm.service");
 const settings = require("./settings.service");
 const { claudeCommand, runClaude } = require("./tools/claudeCode.runner");
+const { checkQwen, runQwen } = require("./tools/qwen.runner");
 const {
   RESULT_SCHEMA, SYSTEM, companyOf, researchCandidates, typeFromHistory, researchPrompt,
   suggestionsFrom, cleanApproval,
 } = require("../lib/contactResearch");
 
 const MAX_CONTACTS = 200;
-const PARALLEL = 2; // Claude Code runs at once
+const PARALLEL = 2; // Claude Code runs at once (Qwen runs one at a time: it shares this computer's GPU)
 const TIMEOUT_MS = 5 * 60_000;
 
 /** { running, stopping, error, startedAt, items: [{ id, name, company, needs, status, suggestions, error }] } */
 let state = { running: false, stopping: false, error: null, items: [] };
 const children = new Set();
+let abort = null; // stops a Qwen run
 
 const view = () => ({ ...state, items: state.items.map((i) => ({ ...i })) });
 function publish() {
   for (const w of BrowserWindow.getAllWindows()) w.webContents.send("research:update", view());
+}
+
+/** "qwen" when Settings picks Qwen; every other choice uses Claude Code here. */
+const useQwen = () => settings.get().agentProvider === "qwen";
+
+/** Ask the chosen agent one question; `agent` is { qwen } or { claude }. */
+function ask(agent, prompt) {
+  if (agent.qwen) return runQwen(agent.qwen, { system: SYSTEM, prompt, schema: RESULT_SCHEMA, stop: abort?.signal });
+  return askClaude(agent.claude, prompt);
 }
 
 /** One Claude Code run: web search only, answer in RESULT_SCHEMA. */
@@ -45,7 +56,7 @@ function askClaude(claude, prompt) {
 }
 
 /** Research one contact; updates its item. Returns false when the whole run must stop. */
-async function researchOne(claude, item, c) {
+async function researchOne(agent, item, c) {
   item.status = "researching";
   publish();
   let history = null;
@@ -60,7 +71,7 @@ async function researchOne(claude, item, c) {
   const askType = item.needs.type && !ruleType;
   let answer = null;
   if (askInfo || askType) {
-    const reply = await askClaude(claude, researchPrompt(c, history, { ...item.needs, type: askType }));
+    const reply = await ask(agent, researchPrompt(c, history, { ...item.needs, type: askType }));
     if (!reply.ok) {
       item.status = "error";
       item.error = reply.error;
@@ -85,7 +96,7 @@ async function start({ text = "", type = "", fillMissing = true, fixTypes = true
   if (state.running) throw new Error("The research agent is already running.");
   if (!fillMissing && !fixTypes) throw new Error("Choose what the agent should do.");
   const n = Math.max(1, Math.min(MAX_CONTACTS, Math.floor(Number(limit)) || 10));
-  const claude = await claudeCommand();
+  const agent = useQwen() ? { qwen: await checkQwen() } : { claude: await claudeCommand() };
   const list = crm.contacts({ text, type, limit: Number.MAX_SAFE_INTEGER }).rows;
   if (!list.length) throw new Error("No contacts in the current list. Sync, or change the search.");
   // Contacts a person already edited in the CRM are left alone.
@@ -98,12 +109,14 @@ async function start({ text = "", type = "", fillMissing = true, fixTypes = true
   }
   state = {
     running: true, stopping: false, error: null, startedAt: new Date().toISOString(),
+    agent: agent.qwen ? `Qwen (${agent.qwen.model})` : "Claude Code",
     // How many in the list were left out as already edited; null when the CRM can't say.
     skippedEdited: skipEdited ? (edited ? skippedEdited : null) : undefined,
     items: picked.map(({ contact: c, needs }) => ({
       id: c.id, name: c.contact_name ?? "", company: companyOf(c), needs, status: "queued", suggestions: [], error: null,
     })),
   };
+  abort = new AbortController();
   publish();
   (async () => {
     const queue = [...state.items];
@@ -112,14 +125,14 @@ async function start({ text = "", type = "", fillMissing = true, fixTypes = true
         const c = crm.contact(item.id);
         if (!c) { item.status = "error"; item.error = "No longer downloaded."; continue; }
         try {
-          await researchOne(claude, item, c);
+          await researchOne(agent, item, c);
         } catch (e) {
           item.status = "error";
           item.error = e.message;
         }
       }
     };
-    await Promise.all(Array.from({ length: PARALLEL }, worker));
+    await Promise.all(Array.from({ length: agent.qwen ? 1 : PARALLEL }, worker));
     for (const i of state.items) if (i.status === "queued" || i.status === "researching") i.status = "skipped";
     state.running = false;
     state.stopping = false;
@@ -132,6 +145,7 @@ function stop() {
   if (!state.running) return view();
   state.stopping = true;
   for (const child of children) child.kill();
+  abort?.abort();
   publish();
   return view();
 }

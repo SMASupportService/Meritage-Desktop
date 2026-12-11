@@ -170,14 +170,35 @@ async function research(client: Anthropic, c: CompanyRow, usage: Usage): Promise
 
 // ---------- Qwen on a local Ollama server ----------
 
-const OLLAMA_HOST = (process.env.OLLAMA_HOST || "http://localhost:11434").replace(/\/+$/, "");
-const QWEN_MODEL = process.env.QWEN_MODEL || "qwen3.5:9b";
+/**
+ * Where Qwen runs and how it searches. This script reads it from the environment; the app's
+ * Contacts research agent passes its own (from Settings) to askQwen.
+ * search "ollama": Ollama's search API (needs apiKey; free with an ollama.com account).
+ * search "free": DuckDuckGo / Brave result pages, no key. The sites block scripts after a few
+ * dozen searches, so this only suits small batches; the run stops when they block.
+ */
+export interface QwenConfig { host: string; model: string; search: "ollama" | "free"; apiKey: string }
+
+/** The config from OLLAMA_HOST, QWEN_MODEL, QWEN_SEARCH (unset: "ollama" with a key, else "free") and OLLAMA_API_KEY. */
+export function qwenConfigFromEnv(env: NodeJS.ProcessEnv = process.env): QwenConfig {
+  const apiKey = env.OLLAMA_API_KEY ?? "";
+  return {
+    host: (env.OLLAMA_HOST || "http://localhost:11434").replace(/\/+$/, ""),
+    model: env.QWEN_MODEL || "qwen3.5:9b",
+    search: env.QWEN_SEARCH === "ollama" || env.QWEN_SEARCH === "free" ? env.QWEN_SEARCH : apiKey ? "ollama" : "free",
+    apiKey,
+  };
+}
+
+const QWEN = qwenConfigFromEnv();
 const OLLAMA_SEARCH_URL = "https://ollama.com/api/web_search";
 const BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36";
 const QWEN_MAX_ROUNDS = 10; // tool-calling rounds per company before asking for the answer
 
 /** An error that would hit every company the same way, so the run stops. */
-class FatalError extends Error {}
+export class FatalError extends Error {
+  fatal = true;
+}
 
 const QWEN_TOOLS = [
   {
@@ -202,37 +223,28 @@ interface OllamaToolCall { function: { name: string; arguments: Record<string, u
 interface OllamaMessage { role: "system" | "user" | "assistant" | "tool"; content: string; tool_calls?: OllamaToolCall[]; tool_name?: string }
 interface OllamaChatResponse { message: OllamaMessage; prompt_eval_count?: number; eval_count?: number }
 
-async function ollamaChat(body: object): Promise<OllamaChatResponse> {
+async function ollamaChat(cfg: QwenConfig, body: object, stop?: AbortSignal): Promise<OllamaChatResponse> {
   let r: Response;
+  const timeout = AbortSignal.timeout(10 * 60_000);
   try {
-    r = await fetch(`${OLLAMA_HOST}/api/chat`, {
+    r = await fetch(`${cfg.host}/api/chat`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: QWEN_MODEL, stream: false, keep_alive: "10m", options: { num_ctx: 32768, temperature: 0.2 }, ...body }),
-      signal: AbortSignal.timeout(10 * 60_000),
+      body: JSON.stringify({ model: cfg.model, stream: false, keep_alive: "10m", options: { num_ctx: 32768, temperature: 0.2 }, ...body }),
+      signal: stop ? AbortSignal.any([timeout, stop]) : timeout,
     });
   } catch (e) {
+    if (stop?.aborted) throw new Error("Stopped.");
     if ((e as Error).name === "TimeoutError") throw new Error("Qwen took longer than 10 minutes to answer");
-    throw new FatalError(`Cannot reach Ollama at ${OLLAMA_HOST}. Is it running?`);
+    throw new FatalError(`Cannot reach Ollama at ${cfg.host}. Is it running?`);
   }
   if (!r.ok) {
     const text = (await r.text()).slice(0, 300);
-    if (r.status === 404) throw new FatalError(`Model "${QWEN_MODEL}" is not downloaded. Run: ollama pull ${QWEN_MODEL}`);
+    if (r.status === 404) throw new FatalError(`Model "${cfg.model}" is not downloaded. Run: ollama pull ${cfg.model}`);
     throw new Error(`Ollama error ${r.status}: ${text}`);
   }
   return (await r.json()) as OllamaChatResponse;
 }
-
-/**
- * "ollama": Ollama's search API (needs OLLAMA_API_KEY; free with an ollama.com account).
- * "free": DuckDuckGo / Brave result pages, no key. The sites block scripts after a few dozen
- * searches, so this only suits small batches; the run stops when they block.
- * Unset: "ollama" when a key is set, otherwise "free".
- */
-const QWEN_SEARCH: "ollama" | "free" =
-  process.env.QWEN_SEARCH === "ollama" || process.env.QWEN_SEARCH === "free"
-    ? process.env.QWEN_SEARCH
-    : process.env.OLLAMA_API_KEY ? "ollama" : "free";
 
 export interface SearchResult { title: string; url: string; snippet: string }
 
@@ -240,8 +252,8 @@ export const formatResults = (results: SearchResult[]) =>
   results.slice(0, 5).map((x, i) => `${i + 1}. ${x.title}\n${x.url}\n${x.snippet.replace(/\s+/g, " ").slice(0, 600)}`)
     .join("\n\n") || "No results.";
 
-async function webSearch(query: string): Promise<string> {
-  return QWEN_SEARCH === "free" ? freeSearch(query) : ollamaSearch(query);
+async function webSearch(cfg: QwenConfig, query: string): Promise<string> {
+  return cfg.search === "free" ? freeSearch(query) : ollamaSearch(cfg, query);
 }
 
 // Free search: one search at a time, a few seconds apart. When both sites refuse, stop the run
@@ -327,10 +339,10 @@ export function parseBrave(html: string): SearchResult[] | null {
   return results.length ? results : null;
 }
 
-async function ollamaSearch(query: string): Promise<string> {
+async function ollamaSearch(cfg: QwenConfig, query: string): Promise<string> {
   const r = await fetch(OLLAMA_SEARCH_URL, {
     method: "POST",
-    headers: { Authorization: `Bearer ${process.env.OLLAMA_API_KEY}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${cfg.apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({ query, max_results: 5 }),
     signal: AbortSignal.timeout(30_000),
   });
@@ -370,23 +382,41 @@ async function webFetch(raw: string): Promise<string> {
   }
 }
 
-/** Research one company with Qwen. Returns null when it gives no usable answer. */
-async function researchQwen(c: CompanyRow, usage: Usage): Promise<Finding | null> {
+/** What askQwen needs: the instructions, the question, and the JSON Schema of the answer. */
+export interface QwenTask {
+  system: string;
+  prompt: string;
+  schema: object;
+  usage?: Pick<Usage, "input" | "output" | "searches">;
+  stop?: AbortSignal; // aborting it ends the run with "Stopped."
+  maxRounds?: number;
+}
+
+/**
+ * One question for Qwen, with web_search and web_fetch: it searches for up to maxRounds rounds,
+ * then gives its answer as JSON matching task.schema. Returns the parsed JSON, or null when the
+ * answer is not JSON. Throws FatalError when no question can work (Ollama down, model missing,
+ * search key refused or search blocked).
+ */
+export async function askQwen(cfg: QwenConfig, task: QwenTask): Promise<unknown> {
+  const usage = task.usage ?? { input: 0, output: 0, searches: 0 };
   const messages: OllamaMessage[] = [
-    { role: "system", content: SYSTEM },
-    { role: "user", content: `${describe(c)}\n\nFind this company's official website and email addresses, using web_search and web_fetch.` },
+    { role: "system", content: task.system },
+    { role: "user", content: task.prompt },
   ];
   const count = (res: OllamaChatResponse) => {
     usage.input += res.prompt_eval_count ?? 0;
     usage.output += res.eval_count ?? 0;
   };
-  for (let round = 0; round < QWEN_MAX_ROUNDS; round++) {
-    const res = await ollamaChat({ messages, tools: QWEN_TOOLS });
+  const stopped = () => { if (task.stop?.aborted) throw new Error("Stopped."); };
+  for (let round = 0; round < (task.maxRounds ?? QWEN_MAX_ROUNDS); round++) {
+    const res = await ollamaChat(cfg, { messages, tools: QWEN_TOOLS }, task.stop);
     count(res);
     const calls = res.message.tool_calls ?? [];
     messages.push({ role: "assistant", content: res.message.content ?? "", ...(calls.length ? { tool_calls: calls } : {}) });
     if (!calls.length) break;
     for (const call of calls) {
+      stopped();
       let args: Record<string, unknown> = {};
       try {
         args = typeof call.function.arguments === "string" ? JSON.parse(call.function.arguments) : call.function.arguments ?? {};
@@ -394,7 +424,7 @@ async function researchQwen(c: CompanyRow, usage: Usage): Promise<Finding | null
       let out: string;
       if (call.function.name === "web_search" && typeof args.query === "string") {
         usage.searches++;
-        out = await webSearch(args.query);
+        out = await webSearch(cfg, args.query);
       } else if (call.function.name === "web_fetch" && typeof args.url === "string") {
         out = await webFetch(args.url);
       } else {
@@ -403,32 +433,45 @@ async function researchQwen(c: CompanyRow, usage: Usage): Promise<Finding | null
       messages.push({ role: "tool", tool_name: call.function.name, content: out });
     }
   }
+  stopped();
   // Ask for the answer separately, constrained to the schema; Ollama can't combine that with tools reliably.
   messages.push({ role: "user", content: "Give your final answer now, as JSON only." });
-  const res = await ollamaChat({ messages, format: z.toJSONSchema(Finding), think: false });
+  const res = await ollamaChat(cfg, { messages, format: task.schema, think: false }, task.stop);
   count(res);
   try {
-    return Finding.parse(JSON.parse(res.message.content));
+    return JSON.parse(res.message.content);
   } catch {
-    console.error("  ! Qwen's answer was not valid JSON");
     return null;
   }
 }
 
+/** Research one company with Qwen. Returns null when it gives no usable answer. */
+async function researchQwen(c: CompanyRow, usage: Usage): Promise<Finding | null> {
+  const answer = await askQwen(QWEN, {
+    system: SYSTEM,
+    prompt: `${describe(c)}\n\nFind this company's official website and email addresses, using web_search and web_fetch.`,
+    schema: z.toJSONSchema(Finding),
+    usage,
+  });
+  const parsed = Finding.safeParse(answer);
+  if (!parsed.success) console.error("  ! Qwen's answer was not valid JSON");
+  return parsed.success ? parsed.data : null;
+}
+
 /** Fail before starting if Ollama is down, the model is missing, or there's no search key. */
-async function checkQwen() {
-  if (QWEN_SEARCH === "ollama" && !process.env.OLLAMA_API_KEY) {
+export async function checkQwen(cfg: QwenConfig = QWEN) {
+  if (cfg.search === "ollama" && !cfg.apiKey) {
     throw new FatalError("Ollama search needs an Ollama API key (free at ollama.com/settings/keys). Add it in Settings, set OLLAMA_API_KEY, or switch to free search.");
   }
   let tags: { models?: { name: string }[] };
   try {
-    tags = await (await fetch(`${OLLAMA_HOST}/api/tags`, { signal: AbortSignal.timeout(5000) })).json();
+    tags = await (await fetch(`${cfg.host}/api/tags`, { signal: AbortSignal.timeout(5000) })).json();
   } catch {
-    throw new FatalError(`Cannot reach Ollama at ${OLLAMA_HOST}. Is it running?`);
+    throw new FatalError(`Cannot reach Ollama at ${cfg.host}. Is it running?`);
   }
   const names = (tags.models ?? []).map((m) => m.name);
-  if (!names.includes(QWEN_MODEL) && !names.includes(`${QWEN_MODEL}:latest`)) {
-    throw new FatalError(`Model "${QWEN_MODEL}" is not downloaded. Run: ollama pull ${QWEN_MODEL}`);
+  if (!names.includes(cfg.model) && !names.includes(`${cfg.model}:latest`)) {
+    throw new FatalError(`Model "${cfg.model}" is not downloaded. Run: ollama pull ${cfg.model}`);
   }
 }
 
@@ -607,7 +650,7 @@ async function main() {
   await db.query(AGENT_SCHEMA);
   const client = api ? new Anthropic() : null;
   console.error(
-    qwen ? `Using ${QWEN_MODEL} on ${OLLAMA_HOST}, ${QWEN_SEARCH === "free" ? "no-key search (DuckDuckGo / Brave pages)" : "Ollama search"}.`
+    qwen ? `Using ${QWEN.model} on ${QWEN.host}, ${QWEN.search === "free" ? "no-key search (DuckDuckGo / Brave pages)" : "Ollama search"}.`
       : claudeCode ? `Using Claude Code (${claudeCode.pre[0] ?? claudeCode.cmd}) on your Claude plan${CLAUDE_CODE_MODEL ? `, model ${CLAUDE_CODE_MODEL}` : ""}.`
       : `Using ${MODEL} through the Claude API.`,
   );

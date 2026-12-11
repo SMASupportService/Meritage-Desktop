@@ -98,7 +98,7 @@ function render(state) {
   show("#researchReview", has);
   show("#researchProgress", run.running);
   const done = run.items.filter((i) => !["queued", "researching"].includes(i.status)).length;
-  $("#researchProgressText").textContent = run.stopping ? "Stopping…" : `Researching ${done} of ${run.items.length} contacts…`;
+  $("#researchProgressText").textContent = run.stopping ? "Stopping…" : `Researching ${done} of ${run.items.length} contacts${run.agent ? ` with ${run.agent}` : ""}…`;
   const found = run.items.reduce((n, i) => n + i.suggestions.length, 0);
   const skipped = run.skippedEdited === null ? " · this CRM can't list edited contacts, none skipped"
     : run.skippedEdited ? ` · ${run.skippedEdited.toLocaleString()} already edited in the CRM skipped` : "";
