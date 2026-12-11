@@ -9,7 +9,7 @@ const CLAUDE_CODE_MODELS = ["sonnet", "opus", "haiku"];
 /** Saved encrypted (OS keychain) as <name>Enc; never sent to the renderer. */
 const SECRETS = ["apiKey", "ollamaApiKey"];
 /** Saved in plain text. */
-const PLAIN = ["databaseUrl", "nodePath", "agentProvider", "ollamaHost", "qwenModel", "qwenSearch", "claudeCodeModel"];
+const PLAIN = ["databaseUrl", "nodePath", "agentProvider", "ollamaHost", "qwenModel", "qwenSearch", "claudeCodeModel", "autorun"];
 
 const provider = (p) => (PROVIDERS.includes(p) ? p : "claude-code");
 
@@ -24,6 +24,7 @@ function defaultSettings() {
     ollamaHost: DEFAULT_OLLAMA_HOST,
     qwenModel: DEFAULT_QWEN_MODEL,
     ollamaApiKey: "", // for Ollama's web search API
+    autorun: null, // the automatic run (lib/autorun.js cleanAutorun fills the defaults)
   };
 }
 

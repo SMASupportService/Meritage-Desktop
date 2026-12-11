@@ -15,8 +15,21 @@ const jobs = require("./services/jobs.service");
 const research = require("./services/contactResearch.service");
 const email = require("./services/email.service");
 const companies = require("./services/companies.service");
+const autorun = require("./services/autorun.service");
+const { isAutorunLaunch } = require("./lib/autorun");
 
-function createWindow() {
+// One copy at a time: a second launch (say, the user opening the app after it started at login)
+// shows the window that is already open instead of running everything twice.
+if (!app.requestSingleInstanceLock()) app.exit(0);
+app.on("second-instance", () => {
+  const win = BrowserWindow.getAllWindows()[0];
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+});
+
+function createWindow({ minimized = false } = {}) {
   const win = new BrowserWindow({
     width: 1280,
     height: 860,
@@ -33,6 +46,8 @@ function createWindow() {
   });
   win.removeMenu();
   win.loadFile(RENDERER_HTML);
+  if (minimized) win.minimize();
+  return win;
   // Links open in the system browser, never inside the app.
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
@@ -40,11 +55,20 @@ function createWindow() {
 
 app.whenReady().then(() => {
   registerIpc();
-  createWindow();
+  // Started at login (the login item passes --autorun): open minimized and run the chosen services.
+  const atLogin = isAutorunLaunch(process.argv);
+  const win = createWindow({ minimized: atLogin });
+  autorun.refreshLoginItem();
+  if (atLogin) {
+    win.webContents.once("did-finish-load", () => {
+      autorun.run({ reason: "login" }).catch((e) => console.error("Automatic run:", e.message));
+    });
+  }
   app.on("activate", () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });
 });
 
 app.on("window-all-closed", () => {
+  autorun.stop();
   jobs.stopJob();
   research.stop();
   email.stop();

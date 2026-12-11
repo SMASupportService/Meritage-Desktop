@@ -263,3 +263,14 @@ dialog.confirm-dialog { width: min(460px, 92vw); }
 .email-connector { gap: 6px; margin-bottom: 12px; }
 .inline-label { flex-direction: row; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
 .inline-label input { width: 90px; }
+
+/* Settings: automatic start */
+.autorun { display: grid; gap: 10px; }
+.autorun label.check { align-items: flex-start; }
+.autorun-fields { margin-left: 26px; display: grid; gap: 8px; }
+.autorun-steps { margin: 4px 0 0; padding-left: 20px; display: grid; gap: 4px; font-size: 13px; }
+.autorun-steps .st { font-weight: 600; }
+.autorun-steps .st.done { color: var(--ok); }
+.autorun-steps .st.failed, .autorun-steps .st.stopped { color: var(--danger); }
+.autorun-steps .st.running { color: var(--warn); }
+.autorun-steps .st.skipped, .autorun-steps .st.queued { color: var(--muted); }

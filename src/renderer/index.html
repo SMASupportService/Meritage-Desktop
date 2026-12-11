@@ -34,11 +34,12 @@
     <div class="nav-group">Blue Book</div>
     <button class="nav active" data-view="run">Run jobs</button>
     <button class="nav" data-view="companies">Companies</button>
-    <button class="nav" data-view="settings">Settings</button>
     <div class="nav-group">CRM</div>
     <button class="nav" data-view="contacts">Contacts</button>
     <div class="nav-group">Email</div>
     <button class="nav" data-view="email">PE outreach</button>
+    <div class="nav-group">App</div>
+    <button class="nav" data-view="settings">Settings</button>
     <div class="sidebar-user">
       <div id="userName"></div>
       <div class="muted-text" id="userEnv"></div>
@@ -442,6 +443,46 @@
           </span>
         </div>
         <pre class="tool-log hidden" id="toolLog"></pre>
+        <h2 class="section-title">Automatic start</h2>
+      </div>
+
+      <form class="settings autorun" id="autorunForm">
+        <label class="check"><input name="startAtLogin" type="checkbox"> Open Meritage Desktop when I sign in to this computer, and run the services below</label>
+        <small class="muted-text" id="autorunNote">They run one after another, so your Claude plan isn't used by three things at once. You stay signed in to the CRM; if the sign-in has expired, nothing runs.</small>
+
+        <label class="check"><input name="blueBook" type="checkbox"> <span><strong>Blue Book</strong>: search → fill details → find emails → research agent</span></label>
+        <div class="autorun-fields">
+          <div class="row">
+            <label>Search location <input name="searchLocation" list="locationList" placeholder="Empty: skip the search"></label>
+            <label>Trades <input name="searchTrades" list="tradeList" placeholder="engineering, surveyors…"></label>
+          </div>
+          <div class="row">
+            <label>Max pages <input name="searchMaxPages" type="number" min="1" placeholder="all"></label>
+            <label>Companies per step <input name="jobLimit" type="number" min="1" placeholder="all"></label>
+          </div>
+        </div>
+
+        <label class="check"><input name="contacts" type="checkbox"> <span><strong>CRM contacts</strong>: download changes, then the research agent. Suggestions wait for your review on the Contacts page; nothing is saved to the CRM.</span></label>
+        <div class="autorun-fields">
+          <label>Contacts per run <input name="contactsLimit" type="number" min="1" max="200" placeholder="20"></label>
+        </div>
+
+        <label class="check"><input name="email" type="checkbox"> <span><strong>PE outreach</strong>: scan the inbox through Claude's Gmail connector</span></label>
+        <div class="autorun-fields">
+          <label>Threads to read <input name="emailLimit" type="number" min="1" placeholder="All"></label>
+        </div>
+
+        <div class="row tight">
+          <button type="submit">Save</button>
+          <button type="button" class="ghost" id="autorunRun">Run now</button>
+          <button type="button" class="ghost hidden" id="autorunStop">Stop</button>
+          <span class="saved hidden" id="autorunSaved">Saved</span>
+        </div>
+        <div class="notice error hidden" id="autorunError"></div>
+        <ol class="autorun-steps hidden" id="autorunSteps"></ol>
+      </form>
+
+      <div class="settings">
         <h2 class="section-title">Connection and research agent</h2>
       </div>
 

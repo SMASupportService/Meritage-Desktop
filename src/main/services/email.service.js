@@ -223,4 +223,6 @@ async function exportCsv(win, q) {
   return { filePath, count: rows.length };
 }
 
-module.exports = { status, start, stop, clear, results, message, exportCsv };
+const isRunning = () => !!scan.running;
+
+module.exports = { status, start, stop, clear, results, message, exportCsv, isRunning };

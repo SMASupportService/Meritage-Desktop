@@ -10,7 +10,7 @@ const { buildJob } = require("../lib/jobs");
 const { scriptEnv } = require("../lib/settings");
 const settings = require("./settings.service");
 
-let running = null; // { child, job }
+let running = null; // { child, job, done }
 
 function send(channel, payload) {
   for (const w of BrowserWindow.getAllWindows()) w.webContents.send(channel, payload);
@@ -35,15 +35,26 @@ function checkScripts() {
 function runProcess(job, cmd, args, opts, shown) {
   if (running) throw new Error(`"${running.job}" is still running. Stop it first.`);
   const child = spawn(cmd, args, { ...opts, windowsHide: true });
-  running = { child, job };
+  let finish;
+  const done = new Promise((resolve) => { finish = resolve; });
+  running = { child, job, done };
+  send("job:started", { job });
   send("job:output", { stream: "info", text: `> ${shown}\n` });
   child.stdout.setEncoding("utf8").on("data", (text) => send("job:output", { stream: "stdout", text }));
   child.stderr.setEncoding("utf8").on("data", (text) => send("job:output", { stream: "stderr", text }));
-  child.on("error", (e) => send("job:output", { stream: "stderr", text: `Could not start: ${e.message}\n` }));
-  child.on("close", (code, signal) => {
+  let ended = false;
+  const end = (code, signal, error) => {
+    if (ended) return; // "error" and "close" can both fire for a process that never started
+    ended = true;
     running = null;
     send("job:exit", { job, code, signal });
+    finish({ code, signal, ...(error ? { error } : {}) });
+  };
+  child.on("error", (e) => {
+    send("job:output", { stream: "stderr", text: `Could not start: ${e.message}\n` });
+    if (child.pid == null) end(null, null, e.message);
   });
+  child.on("close", (code, signal) => end(code, signal));
   return { job };
 }
 
@@ -53,6 +64,12 @@ function startJob(job, options) {
   const script = buildJob(job, options);
   const { cmd, env } = nodeCommand();
   return runProcess(job, cmd, script, { cwd: SCRIPTS_DIR, env }, `${job}: ${script.join(" ")}`);
+}
+
+/** Starts a Blue Book job and resolves when it ends: { code, signal, error? }. */
+async function runJob(job, options) {
+  startJob(job, options);
+  return running.done;
 }
 
 function stopJob() {
@@ -83,4 +100,4 @@ function loadMeta() {
   });
 }
 
-module.exports = { nodeCommand, runProcess, startJob, stopJob, runningJob, loadMeta };
+module.exports = { nodeCommand, runProcess, startJob, runJob, stopJob, runningJob, loadMeta };

@@ -12,6 +12,7 @@ import { initResearch } from "./features/contacts/research.js";
 import { initEmail, loadEmail } from "./features/email/email.js";
 import { initAuth, start, sessionEnded } from "./features/auth/auth.js";
 import { initSettingsForm, loadSettings } from "./features/settings/settingsForm.js";
+import { initAutorun, loadAutorun } from "./features/settings/autorun.js";
 import { initRequiredTools, checkTools, startOllamaThenPull, TOOL_JOBS } from "./features/settings/requiredTools.js";
 
 $$(".nav").forEach((btn) =>
@@ -21,7 +22,7 @@ $$(".nav").forEach((btn) =>
     if (btn.dataset.view === "companies") loadCompanies();
     if (btn.dataset.view === "contacts") loadContacts();
     if (btn.dataset.view === "email") loadEmail();
-    if (btn.dataset.view === "settings") { loadSettings(); checkTools(); }
+    if (btn.dataset.view === "settings") { loadSettings(); checkTools(); loadAutorun(); }
   }),
 );
 
@@ -31,9 +32,11 @@ initContacts({ sessionEnded });
 initResearch();
 initEmail();
 initRequiredTools({ onRecheck: loadStats });
+initAutorun();
 initSettingsForm({ onSaved: () => { checkTools(); loadStats(); loadMeta(); } });
 
 api.onOutput(({ text, stream }) => output(text, stream));
+api.onJobStarted(({ job }) => setRunning(job)); // jobs the automatic run starts, too
 let signedIn = false;
 
 api.onExit(({ job, code, signal }) => {

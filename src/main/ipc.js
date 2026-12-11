@@ -13,6 +13,7 @@ const { installNode } = require("./services/tools/node.service");
 const crm = require("./services/crm.service");
 const research = require("./services/contactResearch.service");
 const email = require("./services/email.service");
+const autorun = require("./services/autorun.service");
 
 const ROUTES = {
   "settings:get": () => publicView(settings.get(), process.env),
@@ -61,6 +62,12 @@ const ROUTES = {
   "email:results": (_e, q) => email.results(q),
   "email:message": (_e, uid) => email.message(uid),
   "email:exportCsv": (e, q) => email.exportCsv(BrowserWindow.fromWebContents(e.sender), q),
+
+  // Automatic run: start at login, and the services it runs (Settings page).
+  "autorun:get": () => autorun.get(),
+  "autorun:save": (_e, input) => autorun.save(input),
+  "autorun:run": () => autorun.run({ reason: "manual" }),
+  "autorun:stop": () => autorun.stop(),
 
   // Links open in the system browser; only web addresses are allowed.
   "shell:open": (_e, url) => { if (/^https?:\/\//i.test(url)) shell.openExternal(url); },

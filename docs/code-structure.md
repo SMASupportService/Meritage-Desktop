@@ -111,6 +111,7 @@ preload.js ──IPC──► ipc.js ─► services/*.service.js ─► lib/*.j
 | `services/jobs.service.js` | `runProcess` (one at a time, streams output), `startJob`, `stopJob`, `loadMeta` (trade/region lists from the search script), `nodeCommand` (which Node.js and env run the scripts) |
 | `services/companies.service.js` | The `pg` pool; Run jobs counts (`stats`), the Companies list, CSV export |
 | `services/crm.service.js` | The Orchard CRM connection: sign in / out, the encrypted token (`crm-session.json`), downloading every contact and syncing changes, saving contact edits, deal history, saving research changes to a chosen environment (`pushChanges`) |
+| `services/autorun.service.js` | The automatic run: opening at login (Windows login item, Mac LaunchAgent) and running the chosen services one after another (3.4.4) |
 | `services/contactResearch.service.js` | The Contacts research agent: picks contacts, runs Claude Code per contact, keeps the suggestions for review (3.4.2) |
 | `services/tools/` | Required tools: `system.service.js` (winget, Homebrew), `postgres.service.js`, `ollama.service.js`, `node.service.js`, `claude-code.service.js`, and `tools.service.js` which gathers them for Settings |
 | `lib/settings.js` | Defaults, `applyInput` (what a Settings save may change), `publicView` (what the page may see: never the keys), `scriptEnv` (the scripts' environment) |
@@ -120,6 +121,7 @@ preload.js ──IPC──► ipc.js ─► services/*.service.js ─► lib/*.j
 | `services/email.service.js` | The Email page: checks Claude's Gmail connector, runs the read-only inbox scan through Claude Code page by page, results in memory, CSV export (3.4.3) |
 | `services/tools/claudeCode.runner.js` | Runs `claude -p` headless on the user's plan (finds the command, strips API keys, prompt on stdin, JSON answer); shared by the research agent and the Email page |
 | `lib/emailScan.js` | Email rules: search phrases, the connector state from `claude mcp list`, the per-page prompt and answer schema, checking answers, Gmail links, firm from domain, CSV |
+| `lib/autorun.js` | Automatic run rules: its settings (`cleanAutorun`), the steps and why one is skipped (`autorunSteps`), the login launch arguments, the LaunchAgent plist, the notification text |
 | `lib/contactResearch.js` | Research agent rules: candidates, type from deal history, prompt and answer schema, checking answers, matching a contact across CRMs, what an approval may change |
 | `lib/tools.js` | PostgreSQL password rule, local connection string, Ollama model matching |
 
@@ -285,6 +287,27 @@ a Google password or token: Claude keeps the connection.
   shown in a dialog with Claude's summary and an "Open in Gmail" link, exportable as CSV
   (`resultsCsv`, formula cells defused).
 
+### 3.4.4 Automatic start
+
+**Settings → Automatic start** opens the app when the user signs in to the computer and runs the
+chosen services, one after another (so the Claude plan isn't used by three things at once):
+
+1. **Blue Book**: search (only with a location and trades set), fill details, find emails,
+   research agent: the same jobs as Run jobs, through `jobs.runJob`, which waits for the process.
+   "Companies per step" is their limit. The paid Claude API agent is skipped without a limit.
+2. **CRM contacts**: an incremental sync, then the research agent (`contactResearch.start`,
+   skipping contacts already edited in the CRM). Suggestions wait for review; nothing is saved.
+3. **PE outreach**: the inbox scan (`email.start`).
+
+- **At login.** Windows: `app.setLoginItemSettings` with `--autorun`. macOS: a LaunchAgent,
+  `~/Library/LaunchAgents/com.meritage.desktop.autorun.plist` (RunAtLoad), because the login item
+  API can't pass arguments there. A dev run gets the app folder as an argument too. The item is
+  rewritten at each start so it follows the app if it moves. Saving with the box unticked removes it.
+- **The run.** `index.js` sees `--autorun`, opens the window minimized and starts it once the page
+  has loaded. It needs the saved CRM sign-in (`crm.verify`); otherwise nothing runs. A failed step
+  is marked and the next one still runs. A notification sums it up; Run now does the same on demand.
+- **One copy.** `requestSingleInstanceLock`: opening the app while it runs shows that window.
+
 ### 3.5 External tools
 
 | Tool | Service | Used for | Installed with |
@@ -338,7 +361,7 @@ main.js (navigation, startup, job-exit wiring)
 | `features/auth/` | The CRM sign-in screen shown first (environment, email, password), the startup check, the sidebar account block and Sign out |
 | `features/email/` | The PE outreach page: Gmail connector state, scan progress, results table, message dialog, CSV export |
 | `features/contacts/` | The Contacts table (search, type filter, paging, Sync), the edit dialog, the research agent dialog (`research.js`) |
-| `features/settings/` | `requiredTools.js` (tool rows, install buttons, the Run jobs warning), `settingsForm.js` (connection and research agent form) |
+| `features/settings/` | `requiredTools.js` (tool rows, install buttons, the Run jobs warning), `settingsForm.js` (connection and research agent form), `autorun.js` (the Automatic start card) |
 
 ### 4.3 Conventions
 
