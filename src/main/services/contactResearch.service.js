@@ -4,16 +4,12 @@
 // is saved here: suggestions wait for the user's review, then crm.pushChanges saves the approved
 // ones. The run's state is sent to the window as "research:update" events.
 const { BrowserWindow } = require("electron");
-const { spawn } = require("node:child_process");
-const os = require("node:os");
-const path = require("node:path");
-const { pathToFileURL } = require("node:url");
-const { SCRIPTS_DIR } = require("../config");
 const crm = require("./crm.service");
 const settings = require("./settings.service");
+const { claudeCommand, runClaude } = require("./tools/claudeCode.runner");
 const {
   RESULT_SCHEMA, SYSTEM, companyOf, researchCandidates, typeFromHistory, researchPrompt,
-  suggestionsFrom, parseClaudeReply, cleanApproval,
+  suggestionsFrom, cleanApproval,
 } = require("../lib/contactResearch");
 
 const MAX_CONTACTS = 200;
@@ -29,61 +25,22 @@ function publish() {
   for (const w of BrowserWindow.getAllWindows()) w.webContents.send("research:update", view());
 }
 
-let agentModule;
-/** The `claude` command, found the same way the Blue Book agent finds it. */
-async function claudeCommand() {
-  agentModule ??= await import(pathToFileURL(path.join(SCRIPTS_DIR, "bluebook-agent.mjs")).href);
-  const found = agentModule.findClaudeCode();
-  if (!found) throw new Error("Claude Code is not installed (the `claude` command was not found). Install it from claude.com/claude-code, or set CLAUDE_PATH.");
-  return found;
-}
-
 /** One Claude Code run: web search only, answer in RESULT_SCHEMA. */
 function askClaude(claude, prompt) {
   const model = settings.get().claudeCodeModel;
-  const args = [
-    ...claude.pre, "-p",
-    "--output-format", "json",
-    "--json-schema", JSON.stringify(RESULT_SCHEMA),
-    "--tools", "WebSearch,WebFetch",
-    "--allowedTools", "WebSearch,WebFetch",
-    "--system-prompt", SYSTEM,
-    "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
-    ...(model ? ["--model", model] : []),
-  ];
-  // Without an API key in its environment, Claude Code uses the plan the user signed in with.
-  const env = { ...process.env };
-  delete env.ANTHROPIC_API_KEY;
-  delete env.ANTHROPIC_AUTH_TOKEN;
-  let cmd = claude.cmd;
-  if (claude.pre.length) {
-    // Installed with npm: its cli.js runs on Node, or on this app's Electron acting as Node.
-    cmd = settings.get().nodePath || process.execPath;
-    if (cmd === process.execPath) env.ELECTRON_RUN_AS_NODE = "1";
-  } else {
-    delete env.ELECTRON_RUN_AS_NODE;
-  }
-  return new Promise((resolve) => {
-    const child = spawn(cmd, args, { cwd: os.tmpdir(), env, windowsHide: true });
-    children.add(child);
-    let out = "";
-    let err = "";
-    const timer = setTimeout(() => child.kill(), TIMEOUT_MS);
-    child.stdout.on("data", (d) => (out += d));
-    child.stderr.on("data", (d) => (err += d));
-    child.on("error", (e) => {
-      clearTimeout(timer);
-      children.delete(child);
-      resolve({ ok: false, fatal: true, error: `Could not start Claude Code: ${e.message}` });
-    });
-    child.on("close", (code, signal) => {
-      clearTimeout(timer);
-      children.delete(child);
-      if (state.stopping) return resolve({ ok: false, fatal: false, error: "Stopped." });
-      if (signal) return resolve({ ok: false, fatal: false, error: "Claude Code took longer than 5 minutes." });
-      resolve(parseClaudeReply(out, err, code));
-    });
-    child.stdin.end(prompt);
+  return runClaude(claude, {
+    prompt,
+    timeoutMs: TIMEOUT_MS,
+    onChild: (child) => { children.add(child); child.on("close", () => children.delete(child)); },
+    isStopping: () => state.stopping,
+    args: [
+      "--json-schema", JSON.stringify(RESULT_SCHEMA),
+      "--tools", "WebSearch,WebFetch",
+      "--allowedTools", "WebSearch,WebFetch",
+      "--system-prompt", SYSTEM,
+      "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
+      ...(model ? ["--model", model] : []),
+    ],
   });
 }
 

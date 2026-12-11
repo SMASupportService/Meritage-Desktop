@@ -12,6 +12,7 @@ const { installOllama, startOllama, pullModel } = require("./services/tools/olla
 const { installNode } = require("./services/tools/node.service");
 const crm = require("./services/crm.service");
 const research = require("./services/contactResearch.service");
+const email = require("./services/email.service");
 
 const ROUTES = {
   "settings:get": () => publicView(settings.get(), process.env),
@@ -51,6 +52,15 @@ const ROUTES = {
   "research:status": () => research.status(),
   "research:clear": () => research.clear(),
   "research:apply": (_e, o) => research.apply(o),
+
+  // Email page: the claude.ai Gmail connector, through Claude Code, read-only.
+  "email:status": (_e, o) => email.status(o),
+  "email:scan": (_e, o) => email.start(o),
+  "email:stop": () => email.stop(),
+  "email:clear": () => email.clear(),
+  "email:results": (_e, q) => email.results(q),
+  "email:message": (_e, uid) => email.message(uid),
+  "email:exportCsv": (e, q) => email.exportCsv(BrowserWindow.fromWebContents(e.sender), q),
 
   // Links open in the system browser; only web addresses are allowed.
   "shell:open": (_e, url) => { if (/^https?:\/\//i.test(url)) shell.openExternal(url); },

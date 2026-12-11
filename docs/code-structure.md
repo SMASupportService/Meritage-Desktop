@@ -106,7 +106,7 @@ preload.js ──IPC──► ipc.js ─► services/*.service.js ─► lib/*.j
 | --- | --- |
 | `index.js` | App lifecycle: creates the window, registers IPC, stops the running job and closes the pool on quit |
 | `config.js` | Fixed values and paths: default database URL, Ollama host, Qwen model, PostgreSQL version, `SCRIPTS_DIR` |
-| `ipc.js` | Every IPC channel (`settings:*`, `meta:get`, `job:*`, `db:*`, `tools:*`, `crm:*`, `research:*`, `shell:open`). Locked until CRM sign-in: only the `PUBLIC` channels (`crm:status`, `crm:verify`, `crm:login`, `crm:logout`, `shell:open`) answer before it |
+| `ipc.js` | Every IPC channel (`settings:*`, `meta:get`, `job:*`, `db:*`, `tools:*`, `crm:*`, `research:*`, `email:*`, `shell:open`). Locked until CRM sign-in: only the `PUBLIC` channels (`crm:status`, `crm:verify`, `crm:login`, `crm:logout`, `shell:open`) answer before it |
 | `services/settings.service.js` | Loads and saves `settings.json` in the app's userData folder; keys encrypted with `safeStorage`. `onSave` listeners (the database pool reconnects) |
 | `services/jobs.service.js` | `runProcess` (one at a time, streams output), `startJob`, `stopJob`, `loadMeta` (trade/region lists from the search script), `nodeCommand` (which Node.js and env run the scripts) |
 | `services/companies.service.js` | The `pg` pool; Run jobs counts (`stats`), the Companies list, CSV export |
@@ -117,6 +117,9 @@ preload.js ──IPC──► ipc.js ─► services/*.service.js ─► lib/*.j
 | `lib/jobs.js` | `buildJob`: the allowed jobs and their command-line arguments |
 | `lib/companies.js` | The list query, paging, CSV, friendly database errors |
 | `lib/crm.js` | The CRM environments (`crmEnvironments`, `defaultCrmEnvironment`) and address (`apiBase`), its error messages, which fields an edit changed, contact search and sync merging |
+| `services/email.service.js` | The Email page: checks Claude's Gmail connector, runs the read-only inbox scan through Claude Code page by page, results in memory, CSV export (3.4.3) |
+| `services/tools/claudeCode.runner.js` | Runs `claude -p` headless on the user's plan (finds the command, strips API keys, prompt on stdin, JSON answer); shared by the research agent and the Email page |
+| `lib/emailScan.js` | Email rules: search phrases, the connector state from `claude mcp list`, the per-page prompt and answer schema, checking answers, Gmail links, firm from domain, CSV |
 | `lib/contactResearch.js` | Research agent rules: candidates, type from deal history, prompt and answer schema, checking answers, matching a contact across CRMs, what an approval may change |
 | `lib/tools.js` | PostgreSQL password rule, local connection string, Ollama model matching |
 
@@ -239,6 +242,49 @@ expired or revoked) signs the app out.
 
 The CRM's own save path pushes the change to GHL, as edits in the web app do.
 
+### 3.4.3 Email: private equity outreach
+
+The **PE outreach** page (sidebar, Email) is separate from the CRM's contacts. It has no sign-in:
+it uses the **Gmail connector of the user's Claude** (claude.ai → Settings → Connectors → Gmail),
+through Claude Code on the user's plan, and scans that Google account's whole inbox for messages
+from private equity firms, family offices, search funds and other investors reaching out.
+`services/email.service.js` does the work; the rules are in `lib/emailScan.js`. The app never holds
+a Google password or token: Claude keeps the connection.
+
+- **Connector check.** `claude mcp list` (cached 5 minutes, "Check again" refreshes) gives the
+  "claude.ai Gmail" line's state (`connectorState`): connected, needs-auth, failed or missing. Scan
+  is enabled only when it is connected.
+- **Headless connectors.** In `claude -p`, claude.ai connectors load in the background and are not
+  ready for the first turn, so every run sets `MCP_CONNECTION_NONBLOCKING=false`. Don't add
+  `--strict-mcp-config`: it drops the connectors.
+- **Read-only lockdown.** Each run has no built-in tools (`--tools ""`), allows only
+  `search_threads` and `get_thread` (`GMAIL_READ_TOOLS`), refuses anything else without asking
+  (`--permission-mode dontAsk --permission-prompts none`), plus `--restricted`, no slash commands
+  and no saved session. Nothing can send, label, trash or draft.
+- **What counts.** Two kinds of outreach (`SYSTEM`): investors (PE firms, family offices, search
+  funds, independent sponsors…) wanting to invest in or buy a company, and deals being marketed
+  (sell-side advisors, bankers, brokers with a teaser, CIM, NDA, IOI/LOI). Templated or short
+  messages still count. Newsletters, announcement blasts, vendors and the mailbox's own domain don't.
+- **Search** (`SEARCH_TERMS`): phrases ("private equity", "PE firm", "exclusive advisor"…) quoted,
+  deal shorthand (CIM, IOI, LOI, EBITDA, teaser) as bare words. Searched in groups of 12
+  (`TERM_GROUPS`): with a few dozen ORs in one query, Gmail stops matching them as written and
+  returns most of the mailbox.
+- **Scan, step 1: list.** The connector's search returns no page tokens and no dates, so the
+  scan can't page. Claude Code runs each term group over the whole inbox, ids only, 50 at most
+  (`listPrompt`, 12 searches a run). A search that returns 50 is split into two date halves
+  (`after:`/`before:`) and searched again until each fits; a single day with 50 is kept and
+  noted (`fullDays`). No mail is read here. A thread id carries its first message's time
+  (`idTime`), which orders the list newest first.
+- **Scan, step 2: read.** Claude Code opens 20 listed threads at a time (`readPrompt`,
+  `get_thread` plain text) and answers each as likely, possible or no (`BATCH_SCHEMA`). The
+  "Threads to read" limit takes the newest; empty reads them all.
+- **Checking answers** (`cleanBatch`): ids must look like Gmail ids and are not repeated; only
+  likely and possible are kept; the firm falls back to the sender's domain (`firmFromDomain`); the
+  link is built from the thread id and the mailbox (`gmailLink`).
+- **Results** stay in memory (lost on Clear or quit): searchable, filterable by match, each one
+  shown in a dialog with Claude's summary and an "Open in Gmail" link, exportable as CSV
+  (`resultsCsv`, formula cells defused).
+
 ### 3.5 External tools
 
 | Tool | Service | Used for | Installed with |
@@ -290,6 +336,7 @@ main.js (navigation, startup, job-exit wiring)
 | `features/run-jobs/` | `runJobs.js` (count tiles, job cards, trade/location suggestions), `jobs.js` (start, "Running: …" status), `log.js` (the output log, mirrored to Settings during installs) |
 | `features/companies/` | The Companies table, search, filter, paging, CSV export |
 | `features/auth/` | The CRM sign-in screen shown first (environment, email, password), the startup check, the sidebar account block and Sign out |
+| `features/email/` | The PE outreach page: Gmail connector state, scan progress, results table, message dialog, CSV export |
 | `features/contacts/` | The Contacts table (search, type filter, paging, Sync), the edit dialog, the research agent dialog (`research.js`) |
 | `features/settings/` | `requiredTools.js` (tool rows, install buttons, the Run jobs warning), `settingsForm.js` (connection and research agent form) |
 
@@ -334,6 +381,7 @@ separate Node.js. They're type-checked by `npm run typecheck` (strict).
 | A new IPC call | a service method, a route in `ipc.js`, a line in `preload.js` |
 | Contact fields the app shows or edits | `EDITABLE` in `src/main/lib/crm.js`, the dialog in `index.html`, `features/contacts/contacts.js`; the CRM side is `DesktopContactService` / `DesktopContactUpdateRequest` in `crm_api` |
 | The Contacts research agent: prompt, which contacts, what it may change | `src/main/lib/contactResearch.js`; the run in `services/contactResearch.service.js`; the dialog in `features/contacts/research.js` |
+| What counts as PE outreach on the Email page | `SEARCH_TERMS`, `SYSTEM` and `readPrompt` in `src/main/lib/emailScan.js` (and its test) |
 | What the installer includes | `build` in `package.json` |
 
 ---

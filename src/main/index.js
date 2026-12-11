@@ -13,6 +13,7 @@ const { PRELOAD, RENDERER_HTML } = require("./config");
 const { registerIpc } = require("./ipc");
 const jobs = require("./services/jobs.service");
 const research = require("./services/contactResearch.service");
+const email = require("./services/email.service");
 const companies = require("./services/companies.service");
 
 function createWindow() {
@@ -46,6 +47,7 @@ app.whenReady().then(() => {
 app.on("window-all-closed", () => {
   jobs.stopJob();
   research.stop();
+  email.stop();
   companies.resetPool();
   if (process.platform !== "darwin") app.quit();
 });

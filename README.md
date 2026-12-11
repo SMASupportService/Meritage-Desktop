@@ -7,6 +7,7 @@ Electron app for running the Blue Book project from a UI instead of the command 
 - **Sign-in**: the app opens on a sign-in screen; use your Orchard CRM account (Live, Staging or Development). Everything else is locked until you sign in. Needs the CRM's `/api/v1/desktop` endpoints, which are in the CRM project; see [docs/code-structure.md §3.4.1](docs/code-structure.md#341-orchard-crm-sign-in-and-contacts).
 - **Contacts** (CRM): download every contact, search, filter by type and edit.
 - **Research agent** (Contacts page): Claude Code finds missing emails and phone numbers by company name and suggests Referrer, Seller or Buyer from the deal history and notes. You approve each change, then save it to Live, Staging or Development (Live asks first). Needs Claude Code signed in.
+- **PE outreach** (Email): scans the inbox of the Google account connected to your Claude (claude.ai → Settings → Connectors → Gmail) for private equity outreach, through Claude Code on your plan and read-only. No sign-in in the app. Browse the matches, open each in Gmail, export CSV.
 - **Settings**: **Required tools** (below), the PostgreSQL connection string, an optional Node.js path, and the research agent with its keys (stored encrypted with the OS keychain). The agent runs on your Claude plan through Claude Code, on Qwen locally, or on the paid Claude API.
 
 Developer docs are in [docs/](docs/README.md): start with [docs/code-structure.md](docs/code-structure.md).

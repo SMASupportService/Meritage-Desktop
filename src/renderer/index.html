@@ -37,6 +37,8 @@
     <button class="nav" data-view="settings">Settings</button>
     <div class="nav-group">CRM</div>
     <button class="nav" data-view="contacts">Contacts</button>
+    <div class="nav-group">Email</div>
+    <button class="nav" data-view="email">PE outreach</button>
     <div class="sidebar-user">
       <div id="userName"></div>
       <div class="muted-text" id="userEnv"></div>
@@ -157,6 +159,78 @@
           <button class="ghost small" id="nextPage">Next</button>
         </div>
       </div>
+    </section>
+
+    <!-- Email: scan the inbox of Claude's Gmail connector for private equity outreach -->
+    <section class="view" id="view-email">
+      <header class="view-head">
+        <h1>Private equity outreach</h1>
+        <div class="toolbar">
+          <label class="inline-label">Threads to read
+            <input id="emailLimit" type="number" min="1" placeholder="All">
+          </label>
+          <button id="emailScan" disabled>Scan inbox</button>
+          <button class="ghost hidden" id="emailStop">Stop</button>
+        </div>
+      </header>
+
+      <div class="card email-connector" id="emailConnector">
+        <div class="row tight">
+          <span class="tool-dot" id="emailConnectorDot"></span>
+          <span id="emailConnectorText">Checking Claude's Gmail connector…</span>
+          <span class="spacer"></span>
+          <button class="ghost small" id="emailRecheck">Check again</button>
+        </div>
+        <small class="muted-text">
+          The inbox of the Google account connected to your Claude (claude.ai → Settings → Connectors → Gmail) is
+          searched for private equity outreach. Claude Code reads it on your Claude plan, with the connector's search
+          and read tools only: nothing is sent, labelled or deleted, and no Google password is entered here.
+        </small>
+      </div>
+      <div class="notice error hidden" id="emailError"></div>
+
+      <div id="emailResults">
+        <div class="crm-session">
+          <span class="muted-text" id="emailProgress"></span>
+        </div>
+        <div class="toolbar">
+          <input id="emailSearch" type="search" placeholder="Search sender, firm, subject">
+          <select id="emailLevel">
+            <option value="">Likely and possible</option>
+            <option value="likely">Likely only</option>
+            <option value="possible">Possible only</option>
+          </select>
+          <button class="ghost" id="emailExport">Export CSV</button>
+          <button class="ghost" id="emailClear">Clear</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Date</th><th>Match</th><th>From</th><th>Firm</th><th>Subject</th><th>Why</th></tr></thead>
+            <tbody id="emailRows"></tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <span id="emailCount"></span>
+          <div>
+            <button class="ghost small" id="emailPrev">Previous</button>
+            <button class="ghost small" id="emailNext">Next</button>
+          </div>
+        </div>
+      </div>
+
+      <dialog id="emailDialog">
+        <div class="research-head">
+          <h2 id="emailDialogSubject"></h2>
+          <button type="button" class="ghost small" id="emailDialogClose">Close</button>
+        </div>
+        <p class="muted-text" id="emailDialogMeta"></p>
+        <p class="email-why" id="emailDialogWhy"></p>
+        <p id="emailDialogText"></p>
+        <div class="row tight">
+          <span class="spacer"></span>
+          <button type="button" id="emailDialogOpen">Open in Gmail</button>
+        </div>
+      </dialog>
     </section>
 
     <!-- CRM contacts -->

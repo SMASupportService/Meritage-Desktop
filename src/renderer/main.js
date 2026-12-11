@@ -9,6 +9,7 @@ import { initRunJobs, loadStats, loadMeta } from "./features/run-jobs/runJobs.js
 import { initCompanies, loadCompanies } from "./features/companies/companies.js";
 import { initContacts, loadContacts, resetContacts } from "./features/contacts/contacts.js";
 import { initResearch } from "./features/contacts/research.js";
+import { initEmail, loadEmail } from "./features/email/email.js";
 import { initAuth, start, sessionEnded } from "./features/auth/auth.js";
 import { initSettingsForm, loadSettings } from "./features/settings/settingsForm.js";
 import { initRequiredTools, checkTools, startOllamaThenPull, TOOL_JOBS } from "./features/settings/requiredTools.js";
@@ -19,6 +20,7 @@ $$(".nav").forEach((btn) =>
     $$(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${btn.dataset.view}`));
     if (btn.dataset.view === "companies") loadCompanies();
     if (btn.dataset.view === "contacts") loadContacts();
+    if (btn.dataset.view === "email") loadEmail();
     if (btn.dataset.view === "settings") { loadSettings(); checkTools(); }
   }),
 );
@@ -27,6 +29,7 @@ initRunJobs();
 initCompanies();
 initContacts({ sessionEnded });
 initResearch();
+initEmail();
 initRequiredTools({ onRecheck: loadStats });
 initSettingsForm({ onSaved: () => { checkTools(); loadStats(); loadMeta(); } });
 
