@@ -6,13 +6,42 @@
   <title>Meritage Desktop</title>
   <link rel="stylesheet" href="styles.css">
 </head>
-<body>
+<body class="signed-out">
+  <!-- Shown until the user signs in to the CRM; the rest of the app stays hidden and locked. -->
+  <section class="login-screen" id="loginScreen">
+    <form class="card login-card" id="crmLoginForm">
+      <div class="brand">Meritage<span>Desktop</span></div>
+      <h2>Sign in with your CRM account</h2>
+      <p>Use your Orchard CRM email and password. The sign-in lasts 30 days on this computer.</p>
+      <div class="notice error hidden" id="loginError"></div>
+      <label>Environment
+        <select name="environment" id="crmEnvironment" required></select>
+        <small id="crmEnvironmentUrl"></small>
+      </label>
+      <label>Email
+        <input name="email" type="email" autocomplete="username" required>
+      </label>
+      <label>Password
+        <input name="password" type="password" autocomplete="current-password" required>
+      </label>
+      <button type="submit" id="crmLoginBtn">Sign in</button>
+    </form>
+    <p class="muted-text hidden" id="loginChecking">Checking your CRM sign-in…</p>
+  </section>
+
   <nav class="sidebar">
     <div class="brand">Meritage<span>Desktop</span></div>
     <div class="nav-group">Blue Book</div>
     <button class="nav active" data-view="run">Run jobs</button>
     <button class="nav" data-view="companies">Companies</button>
     <button class="nav" data-view="settings">Settings</button>
+    <div class="nav-group">CRM</div>
+    <button class="nav" data-view="contacts">Contacts</button>
+    <div class="sidebar-user">
+      <div id="userName"></div>
+      <div class="muted-text" id="userEnv"></div>
+      <button class="ghost small" id="signOut">Sign out</button>
+    </div>
     <div class="job-status" id="jobStatus">Idle</div>
   </nav>
 
@@ -130,6 +159,172 @@
       </div>
     </section>
 
+    <!-- CRM contacts -->
+    <section class="view" id="view-contacts">
+      <header class="view-head">
+        <h1>Contacts</h1>
+        <div class="toolbar" id="crmToolbar">
+          <input id="contactSearch" type="search" placeholder="Search name, email, phone, company, tag">
+          <select id="contactType">
+            <option value="">All types</option>
+            <option value="none">No type</option>
+            <option>Client</option><option>Referrer</option><option>Buyer</option><option>Seller</option><option>Affiliate</option>
+          </select>
+          <button class="ghost" id="syncContacts">Sync</button>
+          <button class="ghost" id="researchContacts">Research agent</button>
+        </div>
+      </header>
+      <div class="notice error hidden" id="contactsError"></div>
+
+
+      <div class="crm-session" id="crmSession">
+        <span id="crmSyncState" class="muted-text"></span>
+      </div>
+
+      <div class="table-wrap" id="contactsTable">
+        <table>
+          <thead>
+            <tr><th>Name</th><th>Type</th><th>Email</th><th>Phone</th><th>Company</th><th>Tags</th><th></th></tr>
+          </thead>
+          <tbody id="contactRows"></tbody>
+        </table>
+      </div>
+      <div class="pager" id="contactsPager">
+        <span id="contactCount"></span>
+        <div>
+          <button class="ghost small" id="contactPrev">Previous</button>
+          <button class="ghost small" id="contactNext">Next</button>
+        </div>
+      </div>
+
+      <!-- Research agent: suggestions for the contacts in the current list, reviewed before saving -->
+      <dialog id="researchDialog" class="research-dialog">
+        <div class="research-head">
+          <h2>Research agent</h2>
+          <button type="button" class="ghost small" id="researchClose">Close</button>
+        </div>
+
+        <form id="researchSetup" class="research-setup">
+          <p class="muted-text">
+            Claude Code searches the web by company name, on your Claude plan, and reads the CRM's deal history and
+            notes. Nothing is saved until you approve it below.
+          </p>
+          <p id="researchScope"></p>
+          <p class="muted-text">Contacts without a name or a company are skipped.</p>
+          <label class="check"><input type="checkbox" name="skipEdited" checked> Skip contacts someone already edited in the CRM (web app or saved from here)</label>
+          <label class="check"><input type="checkbox" name="fillMissing" checked> Find missing email and phone numbers</label>
+          <label class="check"><input type="checkbox" name="fixTypes" checked> Check the contact type: Referrer, Seller or Buyer</label>
+          <div class="row tight">
+            <label>Contacts to research <input type="number" name="limit" min="1" max="200" value="10"></label>
+            <button type="submit" id="researchStart">Start research</button>
+          </div>
+        </form>
+
+        <div class="row tight research-progress hidden" id="researchProgress">
+          <span id="researchProgressText"></span>
+          <button type="button" class="ghost small" id="researchStop">Stop</button>
+        </div>
+        <div class="notice error hidden" id="researchError"></div>
+
+        <div class="research-review hidden" id="researchReview">
+          <div class="row tight">
+            <strong id="researchSummary"></strong>
+            <span class="spacer"></span>
+            <button type="button" class="ghost small" id="researchApproveAll">Approve all</button>
+            <button type="button" class="ghost small" id="researchRejectAll">Reject all</button>
+            <button type="button" class="ghost small" id="researchNew">New research</button>
+          </div>
+          <div class="table-wrap research-table">
+            <table>
+              <thead><tr><th>Contact</th><th>Field</th><th>In the CRM</th><th>Suggested</th><th>Why / source</th><th>Approve</th></tr></thead>
+              <tbody id="researchRows"></tbody>
+            </table>
+          </div>
+
+          <form id="researchApplyForm" class="research-apply">
+            <div class="row tight">
+              <label>Save to
+                <select name="environment" id="researchEnv"></select>
+              </label>
+              <div class="row tight hidden" id="researchCreds">
+                <label>Email there <input name="email" type="email" autocomplete="username"></label>
+                <label>Password there <input name="password" type="password" autocomplete="current-password"></label>
+              </div>
+              <span class="spacer"></span>
+              <button type="submit" id="researchApply">Save approved changes</button>
+            </div>
+            <small class="muted-text" id="researchEnvHint"></small>
+          </form>
+        </div>
+      </dialog>
+
+      <dialog id="liveConfirm" class="confirm-dialog">
+        <form method="dialog">
+          <h2>Save to Live?</h2>
+          <p id="liveConfirmText"></p>
+          <p class="muted-text">These changes go to the production CRM (and from there to GHL). They can't be undone from here.</p>
+          <div class="row tight dialog-actions">
+            <span class="spacer"></span>
+            <button value="cancel" class="ghost">Cancel</button>
+            <button value="confirm" id="liveConfirmGo" class="danger">Save to Live</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog id="contactDialog">
+        <form method="dialog" id="contactForm" class="contact-form">
+          <h2 id="contactDialogTitle">Edit contact</h2>
+          <div class="row">
+            <label>Name <input name="contact_name" required></label>
+            <label>Type
+              <select name="contact_type">
+                <option value="">—</option>
+                <option>Client</option><option>Referrer</option><option>Buyer</option><option>Seller</option><option>Affiliate</option>
+              </select>
+            </label>
+          </div>
+          <div class="row">
+            <label>Email <input name="email" type="email"></label>
+            <label>Phone <input name="phone"></label>
+          </div>
+          <div class="row">
+            <label>Company <input name="company_name"></label>
+            <label>Position
+              <select name="company_position"><option value="">—</option></select>
+            </label>
+          </div>
+          <div class="row">
+            <label>Status
+              <select name="status"><option value="">—</option></select>
+            </label>
+            <label>Relationship owner <input name="relationship_owner"></label>
+          </div>
+          <div class="tag-field">
+            <label for="tagInput">Tags</label>
+            <input type="hidden" name="tags">
+            <div class="tag-box" id="tagBox">
+              <span id="tagChips"></span>
+              <input id="tagInput" list="tagOptions" placeholder="Pick a tag or type a new one" autocomplete="off">
+            </div>
+            <datalist id="tagOptions"></datalist>
+            <small>The full list the contact should have; removing one here removes it in the CRM.</small>
+          </div>
+          <label>Overview <textarea name="overview" rows="3"></textarea></label>
+          <details class="contact-details">
+            <summary>All CRM fields</summary>
+            <pre id="contactRaw"></pre>
+          </details>
+          <div class="notice hidden" id="contactFilled"></div>
+          <div class="notice error hidden" id="contactFormError"></div>
+          <div class="row tight dialog-actions">
+            <span class="muted-text" id="contactMeta"></span>
+            <button type="button" class="ghost" id="contactCancel">Cancel</button>
+            <button type="submit" id="contactSave">Save to CRM</button>
+          </div>
+        </form>
+      </dialog>
+    </section>
+
     <!-- Settings -->
     <section class="view" id="view-settings">
       <header class="view-head"><h1>Settings</h1></header>
@@ -186,10 +381,22 @@
         </label>
         <label>Research agent model
           <select name="agentProvider">
-            <option value="claude">Claude (Anthropic API, paid per use)</option>
-            <option value="qwen">Qwen (runs on this computer with Ollama)</option>
+            <option value="claude-code">Claude through Claude Code (your Claude plan, no API cost)</option>
+            <option value="qwen">Qwen (runs on this computer with Ollama, free)</option>
+            <option value="claude">Claude API (paid per use)</option>
           </select>
         </label>
+        <div class="settings-group hidden" id="claudeCodeSettings">
+          <label>Claude model
+            <select name="claudeCodeModel">
+              <option value="">Your plan's default</option>
+              <option value="sonnet">Sonnet (uses less of your plan)</option>
+              <option value="opus">Opus</option>
+              <option value="haiku">Haiku (fastest, least of your plan)</option>
+            </select>
+            <small id="claudeCodeState"></small>
+          </label>
+        </div>
         <div class="settings-group" id="claudeSettings">
           <label>Anthropic API key
             <input name="apiKey" type="password" autocomplete="off" placeholder="sk-ant-…">
@@ -205,11 +412,19 @@
           <label>Ollama address
             <input name="ollamaHost" placeholder="http://localhost:11434">
           </label>
-          <label>Ollama API key (for web search)
-            <input name="ollamaApiKey" type="password" autocomplete="off">
-            <small id="ollamaKeyState"></small>
+          <label>Web search
+            <select name="qwenSearch">
+              <option value="ollama">Ollama search (free key from an ollama.com account)</option>
+              <option value="free">No key: DuckDuckGo / Brave pages (small batches only; they block after a few dozen searches)</option>
+            </select>
           </label>
-          <label class="check"><input name="clearOllamaApiKey" type="checkbox"> Remove saved Ollama key</label>
+          <div class="settings-group hidden" id="ollamaKeyFields">
+            <label>Ollama API key (for web search)
+              <input name="ollamaApiKey" type="password" autocomplete="off">
+              <small id="ollamaKeyState"></small>
+            </label>
+            <label class="check"><input name="clearOllamaApiKey" type="checkbox"> Remove saved Ollama key</label>
+          </div>
         </div>
         <div class="row tight">
           <button type="submit">Save</button>
@@ -219,6 +434,6 @@
     </section>
   </main>
 
-  <script src="renderer.js"></script>
+  <script type="module" src="main.js"></script>
 </body>
 </html>

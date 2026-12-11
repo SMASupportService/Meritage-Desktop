@@ -2,7 +2,7 @@
   "name": "meritage-desktop",
   "version": "0.1.0",
   "description": "Meritage desktop app: run the Blue Book search, details, email and research-agent jobs and browse the results",
-  "main": "src/main.js",
+  "main": "src/main/index.js",
   "private": true,
   "scripts": {
     "build:bluebook": "node scripts/build-bluebook.mjs",
@@ -11,7 +11,11 @@
     "dist": "npm run build:bluebook && electron-builder",
     "dist:win": "npm run build:bluebook && electron-builder --win",
     "dist:mac": "npm run build:bluebook && electron-builder --mac",
-    "typecheck": "tsc -p bluebook/tsconfig.json"
+    "typecheck": "tsc -p bluebook/tsconfig.json",
+    "agent": "node scripts/build-bluebook.mjs && node scripts/agent.mjs",
+    "agent:claude": "node scripts/build-bluebook.mjs && node scripts/agent.mjs --provider claude-code",
+    "agent:qwen": "node scripts/build-bluebook.mjs && node scripts/agent.mjs --provider qwen",
+    "test": "node scripts/test.mjs"
   },
   "license": "ISC",
   "dependencies": {
@@ -26,7 +30,8 @@
     "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   },
   "build": {
     "appId": "com.meritagepartners.desktop",
@@ -35,7 +40,8 @@
     "files": [
       "src/**/*",
       "out/bluebook/**/*",
-      "package.json"
+      "package.json",
+      "!**/__tests__/**"
     ],
     "directories": {
       "output": "dist"

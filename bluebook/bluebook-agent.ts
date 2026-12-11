@@ -16,19 +16,27 @@
  *   npm run agent -- --concurrency 5  # companies researched at the same time (default 3)
  *   npm run agent -- --recheck        # also redo companies the agent already researched
  *
- * Needs a Claude API key: ANTHROPIC_API_KEY (or `ant auth login`).
- *
- * Or run it on a local Qwen model through Ollama (no per-use model cost):
- *   npm run agent -- --provider qwen
- * Qwen gets two tools: web_search (Ollama's web search API, needs OLLAMA_API_KEY from
- * ollama.com/settings/keys) and web_fetch (this script opens the page itself). Settings come from
- * OLLAMA_HOST (default http://localhost:11434) and QWEN_MODEL (default qwen3.5:9b).
+ * Three ways to run it (--provider, or AGENT_PROVIDER):
+ *   claude       Claude API. Needs ANTHROPIC_API_KEY; billed per use.
+ *   claude-code  Claude through the `claude` command (Claude Code), signed in with a Claude plan.
+ *                No API charges; uses the plan's usage limits. CLAUDE_CODE_MODEL picks the model
+ *                (e.g. sonnet) and CLAUDE_PATH the command, if it isn't found on its own.
+ *   qwen         A local Qwen model through Ollama: no cost. It gets two tools: web_search and
+ *                web_fetch (this script opens the page itself). Search uses Ollama's search API
+ *                (OLLAMA_API_KEY, free from ollama.com/settings/keys); with no key, or with
+ *                QWEN_SEARCH=free, it reads DuckDuckGo / Brave result pages instead, which only
+ *                suits small batches. OLLAMA_HOST (default http://localhost:11434) and QWEN_MODEL
+ *                (default qwen3.5:9b).
  */
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import * as cheerio from "cheerio";
 import { openDatabase, normalizeWebsite, parseEmails } from "./bluebook-search.ts";
 
@@ -215,7 +223,111 @@ async function ollamaChat(body: object): Promise<OllamaChatResponse> {
   return (await r.json()) as OllamaChatResponse;
 }
 
+/**
+ * "ollama": Ollama's search API (needs OLLAMA_API_KEY; free with an ollama.com account).
+ * "free": DuckDuckGo / Brave result pages, no key. The sites block scripts after a few dozen
+ * searches, so this only suits small batches; the run stops when they block.
+ * Unset: "ollama" when a key is set, otherwise "free".
+ */
+const QWEN_SEARCH: "ollama" | "free" =
+  process.env.QWEN_SEARCH === "ollama" || process.env.QWEN_SEARCH === "free"
+    ? process.env.QWEN_SEARCH
+    : process.env.OLLAMA_API_KEY ? "ollama" : "free";
+
+export interface SearchResult { title: string; url: string; snippet: string }
+
+export const formatResults = (results: SearchResult[]) =>
+  results.slice(0, 5).map((x, i) => `${i + 1}. ${x.title}\n${x.url}\n${x.snippet.replace(/\s+/g, " ").slice(0, 600)}`)
+    .join("\n\n") || "No results.";
+
 async function webSearch(query: string): Promise<string> {
+  return QWEN_SEARCH === "free" ? freeSearch(query) : ollamaSearch(query);
+}
+
+// Free search: one search at a time, a few seconds apart. When both sites refuse, stop the run
+// rather than keep sending them requests.
+const SEARCH_GAP_MS = 3000;
+let searchQueue: Promise<unknown> = Promise.resolve();
+let lastSearchAt = 0;
+
+function freeSearch(query: string): Promise<string> {
+  const run = async () => {
+    const wait = lastSearchAt + SEARCH_GAP_MS - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    lastSearchAt = Date.now();
+    const results = (await duckDuckGo(query)) ?? (await brave(query));
+    if (results) return formatResults(results);
+    throw new FatalError("DuckDuckGo and Brave are refusing searches from this computer for now. " +
+      "Try again later, or use Ollama search (free key at ollama.com/settings/keys).");
+  };
+  const p = searchQueue.then(run, run);
+  searchQueue = p.catch(() => {});
+  return p;
+}
+
+async function getPage(url: string): Promise<string | null> {
+  try {
+    const r = await fetch(url, {
+      headers: { "User-Agent": BROWSER_UA, "Accept-Language": "en-US,en;q=0.9" },
+      signal: AbortSignal.timeout(20_000),
+    });
+    return r.status === 200 ? await r.text() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** DuckDuckGo's text-only page. Returns null when blocked or unreachable. */
+async function duckDuckGo(query: string): Promise<SearchResult[] | null> {
+  const html = await getPage(`https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(query)}`);
+  return html ? parseDuckDuckGo(html) : null;
+}
+
+/** Results from a DuckDuckGo lite page, or null when the page is a block page. */
+export function parseDuckDuckGo(html: string): SearchResult[] | null {
+  const $ = cheerio.load(html);
+  const results: SearchResult[] = [];
+  $("a.result-link").each((_, a) => {
+    const href = $(a).attr("href") ?? "";
+    let url = href;
+    try {
+      const u = new URL(href, "https://duckduckgo.com");
+      url = u.searchParams.get("uddg") ?? u.href;
+    } catch { /* keep as is */ }
+    if (/duckduckgo\.com\/y\.js/.test(url)) return; // ads
+    const snippet = $(a).closest("tr").nextAll("tr").find("td.result-snippet").first().text();
+    results.push({ title: $(a).text().trim(), url, snippet: snippet.trim() });
+  });
+  // A page with a search form but no results and no "no results" text is a block page.
+  if (!results.length && !/No (more )?results/i.test($("body").text())) return null;
+  return results;
+}
+
+/** Brave Search's page, used when DuckDuckGo blocks. Returns null when blocked or unreachable. */
+async function brave(query: string): Promise<SearchResult[] | null> {
+  const html = await getPage(`https://search.brave.com/search?q=${encodeURIComponent(query)}&source=web`);
+  return html ? parseBrave(html) : null;
+}
+
+/** Results from a Brave Search page, or null when it has none (a captcha or block page). */
+export function parseBrave(html: string): SearchResult[] | null {
+  const $ = cheerio.load(html);
+  const results: SearchResult[] = [];
+  $('div.snippet[data-type="web"]').each((_, el) => {
+    const url = $(el).find("a[href^='http']").first().attr("href");
+    try {
+      if (!url || /brave\.com$/.test(new URL(url).hostname)) return;
+    } catch {
+      return;
+    }
+    const title = $(el).find(".search-snippet-title, .title").first().text().trim();
+    const snippet = $(el).find(".generic-snippet, .snippet-description").first().text().trim();
+    results.push({ title, url, snippet });
+  });
+  return results.length ? results : null;
+}
+
+async function ollamaSearch(query: string): Promise<string> {
   const r = await fetch(OLLAMA_SEARCH_URL, {
     method: "POST",
     headers: { Authorization: `Bearer ${process.env.OLLAMA_API_KEY}`, "Content-Type": "application/json" },
@@ -226,8 +338,7 @@ async function webSearch(query: string): Promise<string> {
   if (r.status === 429) throw new FatalError("Ollama web search limit reached. Try again later.");
   if (!r.ok) return `Search failed (HTTP ${r.status}).`;
   const { results = [] } = (await r.json()) as { results?: { title?: string; url: string; content?: string }[] };
-  return results.map((x, i) => `${i + 1}. ${x.title ?? ""}\n${x.url}\n${(x.content ?? "").replace(/\s+/g, " ").slice(0, 600)}`)
-    .join("\n\n") || "No results.";
+  return formatResults(results.map((x) => ({ title: x.title ?? "", url: x.url, snippet: x.content ?? "" })));
 }
 
 async function webFetch(raw: string): Promise<string> {
@@ -306,8 +417,8 @@ async function researchQwen(c: CompanyRow, usage: Usage): Promise<Finding | null
 
 /** Fail before starting if Ollama is down, the model is missing, or there's no search key. */
 async function checkQwen() {
-  if (!process.env.OLLAMA_API_KEY) {
-    throw new FatalError("Qwen's web search needs an Ollama API key (free at ollama.com/settings/keys). Add it in Settings or set OLLAMA_API_KEY.");
+  if (QWEN_SEARCH === "ollama" && !process.env.OLLAMA_API_KEY) {
+    throw new FatalError("Ollama search needs an Ollama API key (free at ollama.com/settings/keys). Add it in Settings, set OLLAMA_API_KEY, or switch to free search.");
   }
   let tags: { models?: { name: string }[] };
   try {
@@ -321,8 +432,136 @@ async function checkQwen() {
   }
 }
 
+// ---------- Claude through the Claude Code CLI (billed to the user's Claude plan) ----------
+
+const CLAUDE_CODE_MODEL = process.env.CLAUDE_CODE_MODEL || ""; // empty: the plan's default model
+const CLAUDE_CODE_TIMEOUT_MS = 10 * 60_000;
+
+/** The `claude` command: CLAUDE_PATH, then PATH, then the usual install folders. */
+export function findClaudeCode(): { cmd: string; pre: string[] } | null {
+  const win = process.platform === "win32";
+  const home = os.homedir();
+  const candidates: string[] = [];
+  if (process.env.CLAUDE_PATH) candidates.push(process.env.CLAUDE_PATH);
+  for (const dir of (process.env.PATH ?? "").split(path.delimiter).filter(Boolean)) {
+    candidates.push(path.join(dir, win ? "claude.exe" : "claude"));
+  }
+  if (win) {
+    candidates.push(path.join(home, ".local", "bin", "claude.exe"));
+    const local = process.env.LOCALAPPDATA ?? path.join(home, "AppData", "Local");
+    const pkgs = path.join(local, "Microsoft", "WinGet", "Packages");
+    try {
+      for (const d of fs.readdirSync(pkgs)) {
+        if (d.startsWith("Anthropic.ClaudeCode")) candidates.push(path.join(pkgs, d, "claude.exe"));
+      }
+    } catch { /* no winget packages */ }
+  } else {
+    candidates.push(path.join(home, ".local", "bin", "claude"), path.join(home, ".claude", "local", "claude"),
+      "/opt/homebrew/bin/claude", "/usr/local/bin/claude");
+  }
+  for (const c of candidates) {
+    try {
+      if (fs.statSync(c).isFile()) return { cmd: c, pre: [] };
+    } catch { /* not here */ }
+  }
+  // Installed with npm: run its script with this Node (on Windows the npm launcher is a .cmd file).
+  const npmRoots = win ? [path.join(process.env.APPDATA ?? path.join(home, "AppData", "Roaming"), "npm", "node_modules")]
+    : ["/opt/homebrew/lib/node_modules", "/usr/local/lib/node_modules", path.join(home, ".npm-global", "lib", "node_modules")];
+  for (const root of npmRoots) {
+    const cli = path.join(root, "@anthropic-ai", "claude-code", "cli.js");
+    if (fs.existsSync(cli)) return { cmd: process.execPath, pre: [cli] };
+  }
+  return null;
+}
+
+interface ClaudeCodeResult {
+  is_error?: boolean;
+  subtype?: string;
+  result?: string;
+  api_error_status?: number | null;
+  structured_output?: unknown;
+  usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number };
+  modelUsage?: Record<string, { webSearchRequests?: number }>;
+}
+
+function runClaudeCode(claude: { cmd: string; pre: string[] }, prompt: string): Promise<ClaudeCodeResult> {
+  const args = [
+    ...claude.pre, "-p",
+    "--output-format", "json",
+    // Without the "$schema" line: Claude Code's validator rejects the 2020-12 draft reference.
+    "--json-schema", JSON.stringify({ ...z.toJSONSchema(Finding), $schema: undefined }),
+    "--tools", "WebSearch,WebFetch",
+    "--allowedTools", "WebSearch,WebFetch",
+    "--system-prompt", SYSTEM,
+    "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--no-session-persistence",
+    ...(CLAUDE_CODE_MODEL ? ["--model", CLAUDE_CODE_MODEL] : []),
+  ];
+  // Without an API key in its environment, Claude Code uses the plan the user signed in with.
+  const env = { ...process.env };
+  delete env.ANTHROPIC_API_KEY;
+  delete env.ANTHROPIC_AUTH_TOKEN;
+  if (!claude.pre.length) delete env.ELECTRON_RUN_AS_NODE;
+  return new Promise((resolve, reject) => {
+    const child = spawn(claude.cmd, args, { cwd: os.tmpdir(), env, windowsHide: true });
+    let out = "";
+    let err = "";
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error("Claude Code took longer than 10 minutes"));
+    }, CLAUDE_CODE_TIMEOUT_MS);
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (err += d));
+    child.on("error", (e) => {
+      clearTimeout(timer);
+      reject(new FatalError(`Could not start Claude Code: ${e.message}`));
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      let res: ClaudeCodeResult | null = null;
+      try {
+        res = JSON.parse(out.trim().split("\n").pop() ?? "");
+      } catch { /* not JSON */ }
+      if (res) return resolve(res);
+      const msg = (err || out).trim().slice(0, 400);
+      if (/log ?in|not logged|authenticat|oauth/i.test(msg)) {
+        return reject(new FatalError("Claude Code is not signed in. Run `claude` in a terminal once and log in."));
+      }
+      reject(new Error(`Claude Code exited with code ${code}: ${msg || "no output"}`));
+    });
+    child.stdin.end(prompt);
+  });
+}
+
+/** Research one company through Claude Code. Returns null when it gives no usable answer. */
+async function researchClaudeCode(claude: { cmd: string; pre: string[] }, c: CompanyRow, usage: Usage): Promise<Finding | null> {
+  const res = await runClaudeCode(claude, `${describe(c)}\n\nFind this company's official website and email addresses.`);
+  const u = res.usage ?? {};
+  usage.input += u.input_tokens ?? 0;
+  usage.output += u.output_tokens ?? 0;
+  usage.cacheRead += u.cache_read_input_tokens ?? 0;
+  usage.cacheWrite += u.cache_creation_input_tokens ?? 0;
+  for (const m of Object.values(res.modelUsage ?? {})) usage.searches += m.webSearchRequests ?? 0;
+  if (res.is_error) {
+    const msg = (res.result ?? res.subtype ?? "unknown error").slice(0, 300);
+    if (res.api_error_status === 401 || res.api_error_status === 403 || /log ?in|authenticat/i.test(msg)) {
+      throw new FatalError(`Claude Code is not signed in (${msg}). Run \`claude\` in a terminal once and log in.`);
+    }
+    if (res.api_error_status === 429 || /usage limit|limit reached|rate.?limit/i.test(msg)) {
+      throw new FatalError(`Your Claude plan's usage limit was reached: ${msg}`);
+    }
+    console.error(`  ! Claude Code: ${msg}`);
+    return null;
+  }
+  const parsed = Finding.safeParse(res.structured_output);
+  if (!parsed.success) {
+    console.error("  ! Claude Code's answer did not match the expected format");
+    return null;
+  }
+  return parsed.data;
+}
+
 /** Keep only plausible results: a real http(s) URL, well-formed emails, no Blue Book links. */
-function clean(f: Finding) {
+export function clean(f: Finding) {
   let website: string | null = null;
   if (f.website && (f.confidence === "high" || f.confidence === "medium")) {
     const url = normalizeWebsite(f.website);
@@ -352,15 +591,27 @@ async function main() {
       provider: { type: "string", default: process.env.AGENT_PROVIDER || "claude" },
     },
   });
-  const qwen = values.provider === "qwen";
-  if (!qwen && values.provider !== "claude") throw new FatalError(`Unknown provider "${values.provider}" (use claude or qwen).`);
+  const provider = values.provider;
+  const qwen = provider === "qwen";
+  const api = provider === "claude";
+  if (!qwen && !api && provider !== "claude-code") {
+    throw new FatalError(`Unknown provider "${provider}" (use claude, claude-code or qwen).`);
+  }
   if (qwen) await checkQwen();
+  const claudeCode = provider === "claude-code" ? findClaudeCode() : null;
+  if (provider === "claude-code" && !claudeCode) {
+    throw new FatalError("Claude Code is not installed (the `claude` command was not found). Install it from claude.com/claude-code, or set CLAUDE_PATH.");
+  }
 
   const db = await openDatabase(values.db);
   await db.query(AGENT_SCHEMA);
-  const client = qwen ? null : new Anthropic();
-  console.error(qwen ? `Using ${QWEN_MODEL} on ${OLLAMA_HOST}.` : `Using ${MODEL}.`);
-  const spent = (u: Usage) => (qwen ? "local model" : `~$${cost(u).toFixed(2)} so far`);
+  const client = api ? new Anthropic() : null;
+  console.error(
+    qwen ? `Using ${QWEN_MODEL} on ${OLLAMA_HOST}, ${QWEN_SEARCH === "free" ? "no-key search (DuckDuckGo / Brave pages)" : "Ollama search"}.`
+      : claudeCode ? `Using Claude Code (${claudeCode.pre[0] ?? claudeCode.cmd}) on your Claude plan${CLAUDE_CODE_MODEL ? `, model ${CLAUDE_CODE_MODEL}` : ""}.`
+      : `Using ${MODEL} through the Claude API.`,
+  );
+  const spent = (u: Usage) => (qwen ? "local model" : claudeCode ? "Claude plan" : `~$${cost(u).toFixed(2)} so far`);
 
   // Companies still missing a website, or with a website where the email step found nothing.
   // Companies whose Blue Book details or website emails haven't been checked yet are left for
@@ -388,7 +639,9 @@ async function main() {
       const c = rows[next++];
       let finding: Finding | null = null;
       try {
-        finding = client ? await research(client, c, usage) : await researchQwen(c, usage);
+        finding = client ? await research(client, c, usage)
+          : claudeCode ? await researchClaudeCode(claudeCode, c, usage)
+          : await researchQwen(c, usage);
       } catch (e) {
         if (e instanceof Anthropic.AuthenticationError || e instanceof FatalError) throw e; // no point continuing
         if (e instanceof Anthropic.RateLimitError) console.error(`  ! rate limited on ${c.company}; will retry next run`);
@@ -432,7 +685,7 @@ async function main() {
   console.error(
     `\nDone. Websites found for ${foundSite}, emails for ${foundEmail} of ${rows.length} companies. ` +
       `${usage.searches} web searches, ${usage.input + usage.cacheRead + usage.cacheWrite} input / ` +
-      `${usage.output} output tokens${qwen ? "" : `, estimated cost ~$${cost(usage).toFixed(2)}`}.`,
+      `${usage.output} output tokens${api ? `, estimated cost ~$${cost(usage).toFixed(2)}` : ", no API charges"}.`,
   );
 }
 

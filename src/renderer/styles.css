@@ -88,7 +88,7 @@ button.danger { background: transparent; border-color: var(--danger); color: var
 button.danger:hover:not(:disabled) { background: var(--danger); color: #fff; }
 button.small { padding: 4px 10px; font-size: 12px; }
 
-input, select {
+input, select, textarea {
   font: inherit;
   width: 100%;
   background: var(--bg);
@@ -97,7 +97,7 @@ input, select {
   border-radius: 6px;
   padding: 7px 9px;
 }
-input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 input[type=checkbox] { width: auto; accent-color: var(--accent); }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); margin-bottom: 10px; }
 label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 13px; }
@@ -184,3 +184,69 @@ td.trades { max-width: 280px; color: var(--muted); overflow: hidden; text-overfl
 /* settings */
 .settings { max-width: 640px; }
 .saved { color: var(--ok); font-size: 13px; }
+
+/* CRM contacts */
+.crm-session { display: flex; align-items: center; gap: 12px; font-size: 13px; }
+.crm-session #crmSyncState { flex: 1; }
+.muted-text { color: var(--muted); font-size: 12px; }
+#contactRows tr { cursor: pointer; }
+td.tags { max-width: 220px; }
+td.tags .tag { margin: 0 4px 2px 0; }
+textarea { resize: vertical; font-family: inherit; }
+dialog { width: min(720px, 92vw); max-height: 90vh; padding: 18px 20px; background: var(--panel); color: var(--text);
+  border: 1px solid var(--border); border-radius: 10px; }
+dialog::backdrop { background: rgba(0, 0, 0, .55); }
+.contact-form h2 { margin-bottom: 12px; }
+.contact-details { margin: 4px 0 12px; font-size: 12px; color: var(--muted); }
+.contact-details pre { max-height: 220px; overflow: auto; padding: 8px 10px; background: var(--bg); border: 1px solid var(--border);
+  border-radius: 6px; font: 11px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; color: var(--text); }
+.dialog-actions { justify-content: flex-end; gap: 8px; }
+.dialog-actions .muted-text { flex: 1; }
+
+/* CRM sign-in screen: the only thing shown until the user signs in */
+body.signed-out > .sidebar, body.signed-out > main { display: none; }
+body:not(.signed-out) > .login-screen { display: none; }
+.login-screen { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; }
+.login-card { width: min(420px, 100%); display: flex; flex-direction: column; gap: 12px; }
+.login-card .brand { padding: 0 0 4px; }
+.login-card button[type=submit] { align-self: flex-start; }
+.sidebar-user { margin-top: auto; padding: 10px; display: flex; flex-direction: column; gap: 2px; font-size: 13px;
+  border-top: 1px solid var(--border); }
+.sidebar-user #userName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-user button { align-self: flex-start; margin-top: 6px; }
+.sidebar-user + .job-status { margin-top: 6px; }
+
+/* Edit contact: fields filled from the import source's own data. */
+#contactForm .from-source { border-color: var(--accent, #c9a227); }
+
+/* Edit contact: tag picker (chips + suggestions). */
+.tag-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.tag-box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; border: 1px solid var(--border, #333); border-radius: 6px; }
+.tag-box:focus-within { outline: 2px solid var(--accent); outline-offset: -1px; }
+.tag-box input { flex: 1; min-width: 160px; border: 0; outline: none; padding: 2px 4px; background: transparent; }
+#tagChips { display: contents; }
+.tag-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; border-radius: 999px; background: var(--panel-2); font-size: 12px; }
+.tag-chip button { padding: 0 6px; border: 0; background: transparent; color: var(--muted); line-height: 1.4; }
+.tag-chip button:hover:not(:disabled) { background: transparent; color: #fff; }
+
+/* Contacts research agent. */
+.spacer { flex: 1; }
+dialog.research-dialog { width: min(1100px, 96vw); }
+.research-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.research-setup { display: flex; flex-direction: column; gap: 8px; }
+.research-setup .row > label { flex: 0 0 200px; }
+.research-progress { margin: 10px 0; }
+.research-review { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.research-table { max-height: 50vh; }
+.research-table td { vertical-align: top; }
+.research-table td.contact-cell { min-width: 160px; }
+.research-table td.contact-cell small { display: block; color: var(--muted); }
+.research-table input.suggested { min-width: 180px; }
+.research-table .why { max-width: 300px; font-size: 12px; color: var(--muted); }
+.research-table .why a { color: var(--accent); cursor: pointer; word-break: break-all; }
+.research-table tr.rejected td:not(.contact-cell) { opacity: .45; }
+.research-table .state { font-size: 12px; }
+.research-table .state.ok { color: #3fb950; }
+.research-table .state.bad { color: var(--danger); }
+.research-apply .row > label { flex: 0 0 auto; }
+dialog.confirm-dialog { width: min(460px, 92vw); }
