@@ -10,7 +10,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { CRM_ENVIRONMENTS } = require("../config");
 const { sameContact } = require("../lib/contactResearch");
-const { CONTACT_TYPES, CONTACT_STATUSES, POSITION_GROUPS, tagNames, crmEnvironments, defaultCrmEnvironment, apiError, changedFields, parseTags, searchContacts, mergeContacts, sortContacts } = require("../lib/crm");
+const { CONTACT_TYPES, CONTACT_STATUSES, POSITION_GROUPS, tagNames, crmEnvironments, defaultCrmEnvironment, apiError, changedFields, parseTags, searchContacts, mergeContacts, sortContacts, newContactFields } = require("../lib/crm");
 
 const file = () => path.join(app.getPath("userData"), "crm-session.json");
 const PER_PAGE = 1000; // the CRM's maximum
@@ -85,7 +85,7 @@ async function request(method, pathAndQuery, body, { baseUrl, token } = loadSess
   if (!res.ok) {
     // Only the saved sign-in ends here: a token for another environment (pushChanges) is not it.
     if (res.status === 401 && token && token === session?.token) clearSession();
-    throw Object.assign(new Error(apiError(res.status, data, { signedIn: !!token })), { status: res.status });
+    throw Object.assign(new Error(apiError(res.status, data, { signedIn: !!token })), { status: res.status, body: data });
   }
   return data;
 }
@@ -302,4 +302,37 @@ async function pushChanges({ environment, changes, confirmLive = false, email, p
   return { environment: env.id, label: env.label, results };
 }
 
-module.exports = { status, isSignedIn, verify, login, logout, sync, contacts, contact, contactOptions, updateContact, dealHistory, editedContacts, pushChanges, environments };
+/**
+ * Add new contacts to the CRM signed in to: [{ ...fields }] (newContactFields' input). Live needs
+ * confirmLive. A contact whose email is already in the CRM is not changed (the CRM answers 409
+ * with it). Added and existing contacts join the downloaded list.
+ * @returns {{ environment, label, results: { email, ok, id?, exists?, error? }[] }}
+ */
+async function createContacts({ contacts: list, tags = [], confirmLive = false }) {
+  const s = loadSession();
+  if (!s) throw new Error("Sign in to the CRM first.");
+  const env = environments().find((e) => e.baseUrl === s.baseUrl);
+  if (env?.id === "live" && confirmLive !== true) throw new Error("Adding to Live needs your confirmation.");
+  const results = [];
+  for (const input of list ?? []) {
+    const email = String(input?.email ?? "").trim().toLowerCase();
+    let body;
+    try { body = newContactFields(input, tags); } catch (e) { results.push({ email, ok: false, error: e.message }); continue; }
+    try {
+      const { data } = await request("POST", "/desktop/contacts", body);
+      cache.list = mergeContacts(cache.list, [data]);
+      results.push({ email, ok: true, id: data.id });
+    } catch (e) {
+      if (e.status === 409 && e.body?.data) {
+        cache.list = mergeContacts(cache.list, [e.body.data]);
+        results.push({ email, ok: false, exists: true, id: e.body.data.id, error: e.message });
+      } else {
+        results.push({ email, ok: false, error: e.status === 404 || e.status === 405 ? "This CRM can't add contacts from the desktop yet (it needs the latest CRM update)." : e.message });
+        if (e.status === 401 || e.status === 404 || e.status === 405) break;
+      }
+    }
+  }
+  return { environment: env?.id ?? null, label: env?.label ?? s.baseUrl, results };
+}
+
+module.exports = { createContacts, status, isSignedIn, verify, login, logout, sync, contacts, contact, contactOptions, updateContact, dealHistory, editedContacts, pushChanges, environments };

@@ -217,7 +217,38 @@
             <button class="ghost small" id="emailNext">Next</button>
           </div>
         </div>
+
+        <div class="email-crm hidden" id="emailCrm">
+          <div class="research-head">
+            <h2>Contacts for the CRM</h2>
+            <div class="row tight">
+              <button class="ghost small" id="emailCrmExport">Export new contacts (CSV)</button>
+              <button class="small" id="emailCrmAdd" disabled>Add selected to CRM</button>
+            </div>
+          </div>
+          <p class="muted-text" id="emailCrmSummary"></p>
+          <p class="muted-text" id="emailCrmTarget"></p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th><input type="checkbox" id="emailCrmAll" title="Select all new"></th><th>Contact name</th><th>Email</th><th>Phone</th><th>Company</th><th>Contact type</th><th>In the CRM</th></tr></thead>
+              <tbody id="emailCrmRows"></tbody>
+            </table>
+          </div>
+        </div>
       </div>
+
+      <dialog id="emailCrmConfirm" class="confirm-dialog">
+        <form method="dialog">
+          <h2>Add to Live?</h2>
+          <p id="emailCrmConfirmText"></p>
+          <p class="muted-text">They go to the production CRM (and from there to GHL), tagged "PE outreach". Contacts already in the CRM are not changed.</p>
+          <div class="row tight dialog-actions">
+            <span class="spacer"></span>
+            <button value="cancel" class="ghost">Cancel</button>
+            <button value="confirm" class="danger">Add to Live</button>
+          </div>
+        </form>
+      </dialog>
 
       <dialog id="emailDialog">
         <div class="research-head">

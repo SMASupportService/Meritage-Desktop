@@ -163,6 +163,10 @@ function readPrompt(ids) {
     ids.join(", "),
     "date: the first message's date as ISO 8601. fromName / fromEmail: its sender. firm: the investor's or advisor's firm if stated.",
     "reason: one short sentence on why it is or isn't outreach. summary: one or two sentences on what the sender wants.",
+    "phone: the sender's phone number as written in their signature, or null; never guess one.",
+    "contactType, for the firm's CRM: Buyer for an investor (private equity, family office, search fund, independent",
+    "sponsor, investment firm) or a buy-side advisor; Referrer for a sell-side advisor, investment banker or business",
+    "broker presenting a deal; Seller for a business owner offering their own company; null when unclear.",
     "account: the mailbox's own address (the recipient common to these threads), or null if unclear.",
   ].join("\n");
 }
@@ -188,8 +192,10 @@ const BATCH_SCHEMA = {
           match: { type: "string", enum: ["likely", "possible", "no"] },
           reason: { type: "string" },
           summary: nullable("string"),
+          phone: nullable("string"),
+          contactType: { type: ["string", "null"], enum: ["Buyer", "Referrer", "Seller", null] },
         },
-        required: ["id", "date", "fromName", "fromEmail", "firm", "subject", "match", "reason", "summary"],
+        required: ["id", "date", "fromName", "fromEmail", "firm", "subject", "match", "reason", "summary", "phone", "contactType"],
         additionalProperties: false,
       },
     },
@@ -199,6 +205,8 @@ const BATCH_SCHEMA = {
 };
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** The contact types the scan may suggest (the CRM also has Client and Affiliate). */
+const CRM_TYPES = ["Buyer", "Referrer", "Seller"];
 const text = (v) => (v == null ? "" : String(v).trim());
 const FREE_MAIL = new Set(["gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com", "yahoo.com", "ymail.com",
   "icloud.com", "me.com", "mac.com", "aol.com", "proton.me", "protonmail.com", "gmx.com", "zoho.com"]);
@@ -266,6 +274,8 @@ function cleanBatch(answer, seen = new Set(), knownAccount = null) {
       reasons: text(t.reason) ? [text(t.reason)] : [],
       snippet: text(t.summary),
       link: gmailLink(id, account),
+      phone: text(t.phone).replace(/\D/g, "").length >= 7 ? text(t.phone) : "",
+      contactType: CRM_TYPES.includes(t.contactType) ? t.contactType : "",
     });
   }
   return { rows, account, fresh };
@@ -274,21 +284,87 @@ function cleanBatch(answer, seen = new Set(), knownAccount = null) {
 
 const CSV_COLUMNS = [
   ["date", "Date"], ["level", "Match"], ["fromName", "From"], ["fromEmail", "Email"],
-  ["firm", "Firm"], ["subject", "Subject"], ["reasons", "Why"], ["snippet", "Summary"], ["link", "Gmail link"],
+  ["firm", "Firm"], ["phone", "Phone"], ["contactType", "Contact type"], ["subject", "Subject"], ["reasons", "Why"], ["snippet", "Summary"], ["link", "Gmail link"],
 ];
 
 /** The results as CSV (quotes doubled; a cell starting = + - @ gets a ' so spreadsheets don't run it). */
+function csvCell(v) {
+  let s = Array.isArray(v) ? v.join("; ") : v == null ? "" : String(v);
+  // A phone number like +1 555 201 3344 is safe as it is.
+  if (/^[=+\-@]/.test(s) && !/^\+[\d\s().-]+$/.test(s)) s = `'${s}`;
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
 function resultsCsv(rows) {
-  const cell = (v) => {
-    let s = Array.isArray(v) ? v.join("; ") : v == null ? "" : String(v);
-    if (/^[=+\-@]/.test(s)) s = `'${s}`;
-    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  return [CSV_COLUMNS.map(([, h]) => h).join(","), ...rows.map((r) => CSV_COLUMNS.map(([k]) => cell(r[k])).join(","))].join("\r\n") + "\r\n";
+  return [CSV_COLUMNS.map(([, h]) => h).join(","), ...rows.map((r) => CSV_COLUMNS.map(([k]) => csvCell(r[k])).join(","))].join("\r\n") + "\r\n";
+}
+
+// ---------- Contacts for the CRM ----------
+
+/** "jo.lee@x.com" -> "Jo Lee": a name from the address when the sender gave none. */
+function nameFromEmail(address) {
+  const local = text(address).split("@")[0] ?? "";
+  if (!local || /^(info|hello|contact|team|deals|admin|office|sales|mail|noreply|no-reply)$/i.test(local)) return "";
+  const words = local.split(/[._-]+/).filter((w) => /^[a-z]{2,}$/i.test(w));
+  return words.length >= 2 ? words.map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase()).join(" ") : "";
+}
+
+/**
+ * One CRM contact per sender of the outreach found (newest thread first, so its details win;
+ * a phone or type missing there is taken from an older thread), in the CRM's field names, with
+ * what the CRM already has: `inCrm` is the downloaded contact with the same email, if any.
+ * status: "in-crm" | "new" | "incomplete" (the CRM needs a name).
+ */
+function crmContacts(rows, crmList = []) {
+  const byEmail = new Map();
+  for (const c of crmList) {
+    const e = text(c?.email).toLowerCase();
+    if (EMAIL.test(e) && !byEmail.has(e)) byEmail.set(e, c);
+  }
+  const out = new Map();
+  const sorted = [...rows].sort((x, y) => String(y.date ?? "").localeCompare(String(x.date ?? "")));
+  for (const r of sorted) {
+    const email = text(r.fromEmail).toLowerCase();
+    if (!EMAIL.test(email)) continue;
+    const had = out.get(email);
+    if (had) {
+      had.threads.push(r.uid);
+      had.phone ||= text(r.phone);
+      had.contact_type ||= text(r.contactType);
+      had.company_name ||= text(r.firm);
+      continue;
+    }
+    out.set(email, {
+      contact_name: text(r.fromName) || nameFromEmail(email),
+      email,
+      phone: text(r.phone),
+      company_name: text(r.firm),
+      contact_type: text(r.contactType),
+      threads: [r.uid],
+      lastDate: r.date ?? null,
+      subject: text(r.subject),
+    });
+  }
+  return [...out.values()].map((c) => {
+    const found = byEmail.get(c.email);
+    return {
+      ...c,
+      inCrm: found ? { id: found.id, name: text(found.contact_name), type: text(found.contact_type) } : null,
+      status: found ? "in-crm" : c.contact_name ? "new" : "incomplete",
+    };
+  });
+}
+
+const CRM_COLUMNS = ["contact_name", "email", "phone", "company_name", "contact_type"];
+
+/** The contacts as CSV with the CRM's field names as headers. */
+function crmContactsCsv(contacts) {
+  return [CRM_COLUMNS.join(","), ...contacts.map((c) => CRM_COLUMNS.map((k) => csvCell(c[k])).join(","))].join("\r\n") + "\r\n";
 }
 
 module.exports = {
   SEARCH_TERMS, TERM_GROUPS, GMAIL_READ_TOOLS, PAGE_SIZE, MAX_SEARCH, SEARCHES_PER_RUN, LIST_SCHEMA, BATCH_SCHEMA, SYSTEM,
   gmailQuery, inboxQuery, connectorState, gmailDay, dayStart, makeSearch, firstSearches, splitSearch, listPrompt, cleanList,
   readPrompt, firmFromDomain, gmailLink, parseSender, idTime, cleanBatch, resultsCsv,
+  CRM_TYPES, nameFromEmail, crmContacts, crmContactsCsv,
 };

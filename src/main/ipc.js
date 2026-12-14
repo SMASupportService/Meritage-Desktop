@@ -62,6 +62,9 @@ const ROUTES = {
   "email:results": (_e, q) => email.results(q),
   "email:message": (_e, uid) => email.message(uid),
   "email:exportCsv": (e, q) => email.exportCsv(BrowserWindow.fromWebContents(e.sender), q),
+  "email:crmContacts": () => email.crmContactList(),
+  "email:addToCrm": (_e, o) => email.addToCrm(o),
+  "email:exportCrmContacts": (e) => email.exportCrmContacts(BrowserWindow.fromWebContents(e.sender)),
 
   // Automatic run: start at login, and the services it runs (Settings page).
   "autorun:get": () => autorun.get(),

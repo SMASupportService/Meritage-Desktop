@@ -21,5 +21,7 @@ module.exports = {
   /** The compiled Blue Book scripts (scripts/build-bluebook.mjs writes them). */
   SCRIPTS_DIR: path.join(ROOT, "out", "bluebook"),
   PRELOAD: path.join(ROOT, "src", "preload.js"),
+  // Windows shows .ico best (several sizes in one file); macOS and Linux use the PNG.
+  APP_ICON: path.join(ROOT, "src", "assets", process.platform === "win32" ? "icon.ico" : "icon.png"),
   RENDERER_HTML: path.join(ROOT, "src", "renderer", "index.html"),
 };

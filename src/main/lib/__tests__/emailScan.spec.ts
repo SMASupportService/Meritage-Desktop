@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { connectorState, listPrompt, cleanList, firstSearches, splitSearch, makeSearch, readPrompt, cleanBatch, gmailDay, idTime, gmailLink, parseSender, inboxQuery, gmailQuery, firmFromDomain, resultsCsv, GMAIL_READ_TOOLS, BATCH_SCHEMA, LIST_SCHEMA, TERM_GROUPS, SEARCH_TERMS } from "../emailScan.js";
+import { connectorState, listPrompt, cleanList, firstSearches, splitSearch, makeSearch, readPrompt, cleanBatch, gmailDay, idTime, gmailLink, parseSender, inboxQuery, gmailQuery, firmFromDomain, resultsCsv, nameFromEmail, crmContacts, crmContactsCsv, GMAIL_READ_TOOLS, BATCH_SCHEMA, LIST_SCHEMA, TERM_GROUPS, SEARCH_TERMS } from "../emailScan.js";
 
 describe("connectorState", () => {
   it("reads the Gmail line of `claude mcp list`", () => {
@@ -130,7 +130,47 @@ describe("helpers", () => {
   it("resultsCsv quotes cells and defuses formulas", () => {
     const csv = resultsCsv([{ date: "2026-01-01", level: "likely", fromName: "=cmd", fromEmail: "a@b.com", firm: "A, B", subject: 'Say "hi"', reasons: ["x", "y"], snippet: "", link: "https://l" }]);
     const [head, line] = csv.trim().split("\r\n");
-    expect(head).toBe("Date,Match,From,Email,Firm,Subject,Why,Summary,Gmail link");
-    expect(line).toBe(`2026-01-01,likely,'=cmd,a@b.com,"A, B","Say ""hi""",x; y,,https://l`);
+    expect(head).toBe("Date,Match,From,Email,Firm,Phone,Contact type,Subject,Why,Summary,Gmail link");
+    expect(line).toBe(`2026-01-01,likely,'=cmd,a@b.com,"A, B",,,"Say ""hi""",x; y,,https://l`);
+  });
+});
+
+describe("contacts for the CRM", () => {
+  const row = (o) => ({ uid: "t1", date: "2026-03-01T00:00:00Z", fromName: "", fromEmail: "", firm: "", phone: "", contactType: "", subject: "", ...o });
+
+  it("cleanBatch keeps a real phone and a known type only", () => {
+    const thread = (o) => ({ id: "abcdef123456", date: null, fromName: "Jo", fromEmail: "jo@x.com", firm: null, subject: "s", match: "likely", reason: "r", summary: null, phone: null, contactType: null, ...o });
+    expect(cleanBatch({ account: null, threads: [thread({ phone: "+1 (555) 201-3344", contactType: "Buyer" })] }).rows[0])
+      .toMatchObject({ phone: "+1 (555) 201-3344", contactType: "Buyer" });
+    expect(cleanBatch({ account: null, threads: [thread({ phone: "ext 12", contactType: "Client" })] }).rows[0])
+      .toMatchObject({ phone: "", contactType: "" });
+  });
+
+  it("nameFromEmail", () => {
+    expect(nameFromEmail("jo.lee@x.com")).toBe("Jo Lee");
+    expect(nameFromEmail("info@x.com")).toBe("");
+    expect(nameFromEmail("jlee@x.com")).toBe("");
+  });
+
+  it("crmContacts: one per sender, newest wins, gaps filled from older threads, CRM match by email", () => {
+    const rows = [
+      row({ uid: "old", date: "2026-01-01T00:00:00Z", fromName: "Jo Lee", fromEmail: "Jo@Acme.com", firm: "Acme", phone: "555-201-3344", contactType: "Buyer" }),
+      row({ uid: "new", date: "2026-02-01T00:00:00Z", fromName: "Jo Lee", fromEmail: "jo@acme.com", firm: "Acme Capital" }),
+      row({ uid: "x", fromName: "", fromEmail: "deals@broker.com", contactType: "Referrer" }),
+      row({ uid: "y", fromName: "Sam Roe", fromEmail: "sam@roe.com" }),
+      row({ uid: "z", fromEmail: "not-an-email" }),
+    ];
+    const out = crmContacts(rows, [{ id: 7, contact_name: "Sam Roe", email: "SAM@roe.com", contact_type: "Seller" }]);
+    expect(out).toHaveLength(3);
+    const jo = out.find((c) => c.email === "jo@acme.com");
+    expect(jo).toMatchObject({ contact_name: "Jo Lee", company_name: "Acme Capital", phone: "555-201-3344", contact_type: "Buyer", status: "new", inCrm: null });
+    expect(jo.threads).toEqual(["new", "old"]);
+    expect(out.find((c) => c.email === "deals@broker.com")).toMatchObject({ contact_name: "", status: "incomplete" });
+    expect(out.find((c) => c.email === "sam@roe.com")).toMatchObject({ status: "in-crm", inCrm: { id: 7, name: "Sam Roe", type: "Seller" } });
+  });
+
+  it("crmContactsCsv uses the CRM's field names", () => {
+    const csv = crmContactsCsv([{ contact_name: "Jo Lee", email: "jo@acme.com", phone: "+1 555", company_name: "Acme, Inc", contact_type: "Buyer" }]);
+    expect(csv).toBe('contact_name,email,phone,company_name,contact_type\r\nJo Lee,jo@acme.com,+1 555,"Acme, Inc",Buyer\r\n');
   });
 });

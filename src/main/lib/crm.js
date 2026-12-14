@@ -167,4 +167,27 @@ function mergeContacts(list, changed) {
 const sortContacts = (list) =>
   list.sort((a, b) => String(a.contact_name ?? "").localeCompare(String(b.contact_name ?? ""), undefined, { sensitivity: "base" }) || a.id - b.id);
 
-module.exports = { EDITABLE, CONTACT_TYPES, CONTACT_STATUSES, POSITION_GROUPS, tagNames, apiBase, crmEnvironments, defaultCrmEnvironment, apiError, changedFields, parseTags, searchContacts, mergeContacts, sortContacts };
+/** The fields a new contact may be created with from the desktop. */
+const NEW_CONTACT_FIELDS = ["contact_name", "email", "phone", "company_name", "contact_type"];
+
+/**
+ * The body for POST /desktop/contacts: the allowed fields, trimmed, empty ones left out, a type
+ * only from CONTACT_TYPES, plus `tags`. Throws when there is no name (the CRM requires one) or
+ * the email is not an address.
+ */
+function newContactFields(input, tags = []) {
+  const out = {};
+  for (const k of NEW_CONTACT_FIELDS) {
+    const v = norm(input?.[k]);
+    if (v) out[k] = v;
+  }
+  if (out.email) out.email = out.email.toLowerCase();
+  if (out.contact_type && !CONTACT_TYPES.includes(out.contact_type)) delete out.contact_type;
+  if (!out.contact_name) throw new Error(`A name is needed to add ${out.email || "this contact"} to the CRM.`);
+  if (out.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(out.email)) throw new Error(`"${out.email}" is not an email address.`);
+  const t = tags.map((x) => norm(x)).filter(Boolean);
+  if (t.length) out.tags = t;
+  return out;
+}
+
+module.exports = { NEW_CONTACT_FIELDS, newContactFields, EDITABLE, CONTACT_TYPES, CONTACT_STATUSES, POSITION_GROUPS, tagNames, apiBase, crmEnvironments, defaultCrmEnvironment, apiError, changedFields, parseTags, searchContacts, mergeContacts, sortContacts };

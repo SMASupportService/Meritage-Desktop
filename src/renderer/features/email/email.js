@@ -65,6 +65,107 @@ function row(r) {
   return tr;
 }
 
+const CRM_STATUS = {
+  "in-crm": (c) => `Yes: ${c.inCrm.name || "unnamed"}${c.inCrm.type ? ` (${c.inCrm.type})` : ""}`,
+  new: () => "New",
+  incomplete: () => "New: needs a name",
+};
+
+const CRM_TYPES = ["Buyer", "Referrer", "Seller", "Client", "Affiliate"];
+// What the user typed or ticked for each new sender, by email; kept across reloads.
+const crmEdits = new Map();
+const crmPicked = new Set();
+let crmShown = ""; // the list last drawn, so progress updates don't redraw while someone types
+let crmTarget = null; // { label, id } of the CRM signed in to
+
+/** A new sender's values: what the scan found, with the user's corrections on top. */
+const crmValues = (c) => ({ ...c, ...(crmEdits.get(c.email) ?? {}) });
+
+function crmInput(c, field, attrs = {}) {
+  const input = el("input", { value: crmValues(c)[field] ?? "", ...attrs });
+  input.addEventListener("input", () => {
+    crmEdits.set(c.email, { ...(crmEdits.get(c.email) ?? {}), [field]: input.value });
+    updateCrmButtons();
+  });
+  return input;
+}
+
+function crmTypeSelect(c) {
+  const sel = el("select", {}, el("option", { value: "", textContent: "—" }),
+    ...CRM_TYPES.map((t) => el("option", { value: t, textContent: t })));
+  sel.value = crmValues(c).contact_type ?? "";
+  sel.addEventListener("change", () => crmEdits.set(c.email, { ...(crmEdits.get(c.email) ?? {}), contact_type: sel.value }));
+  return sel;
+}
+
+function crmRow(c) {
+  const dash = (v) => v || "—";
+  if (c.status === "in-crm") {
+    return el("tr", { className: "muted-row" },
+      el("td", {}),
+      el("td", { textContent: dash(c.contact_name) }),
+      el("td", { textContent: c.email }),
+      el("td", { className: "nowrap", textContent: dash(c.phone) }),
+      el("td", { textContent: dash(c.company_name) }),
+      el("td", { textContent: dash(c.contact_type) }),
+      el("td", { className: "crm-status in-crm", textContent: CRM_STATUS["in-crm"](c) }),
+    );
+  }
+  const box = el("input", { type: "checkbox", checked: crmPicked.has(c.email) });
+  box.addEventListener("change", () => { if (box.checked) crmPicked.add(c.email); else crmPicked.delete(c.email); updateCrmButtons(); });
+  return el("tr", {},
+    el("td", {}, box),
+    el("td", {}, crmInput(c, "contact_name", { placeholder: "Name (required)" })),
+    el("td", { textContent: c.email }),
+    el("td", {}, crmInput(c, "phone", { placeholder: "Phone" })),
+    el("td", {}, crmInput(c, "company_name", { placeholder: "Company" })),
+    el("td", {}, crmTypeSelect(c)),
+    el("td", { className: `crm-status ${c.status}`, textContent: CRM_STATUS[c.status](c) }),
+  );
+}
+
+let crmList = [];
+const newSenders = () => crmList.filter((c) => c.status !== "in-crm");
+
+function updateCrmButtons() {
+  const picked = newSenders().filter((c) => crmPicked.has(c.email));
+  const named = picked.filter((c) => String(crmValues(c).contact_name ?? "").trim());
+  const add = $("#emailCrmAdd");
+  add.disabled = !crmTarget || !picked.length || named.length < picked.length;
+  add.textContent = picked.length ? `Add ${picked.length} to CRM` : "Add selected to CRM";
+  add.title = !crmTarget ? "Sign in to the CRM on the Contacts page first."
+    : named.length < picked.length ? "Every contact needs a name." : "";
+  const all = $("#emailCrmAll");
+  all.checked = newSenders().length > 0 && picked.length === newSenders().length;
+  all.disabled = !newSenders().length;
+}
+
+/** The senders found, prepared as CRM contacts. */
+async function loadCrmContacts() {
+  const [{ contacts, counts, crmLoaded }, crm] = await Promise.all([api.emailCrmContacts(), api.crmStatus()]);
+  crmList = contacts;
+  crmTarget = crm.signedIn ? { id: crm.environment, label: crm.environments.find((e) => e.id === crm.environment)?.label ?? crm.baseUrl } : null;
+  for (const e of [...crmPicked]) if (!newSenders().some((c) => c.email === e)) crmPicked.delete(e);
+  show("#emailCrm", contacts.length > 0);
+  const shown = JSON.stringify(contacts.map((c) => [c.email, c.status, c.contact_name, c.phone, c.company_name, c.contact_type]));
+  if (shown !== crmShown) {
+    crmShown = shown;
+    $("#emailCrmRows").replaceChildren(...contacts.map(crmRow));
+  }
+  $("#emailCrmTarget").textContent = crmTarget
+    ? `Adds to the ${crmTarget.label} CRM you're signed in to, tagged "PE outreach". Check the names and types first; contacts already in the CRM are never changed.`
+    : "Sign in to the CRM on the Contacts page to add these contacts.";
+  updateCrmButtons();
+  const parts = [
+    `${counts.new + counts.incomplete} new`,
+    counts.incomplete ? `${counts.incomplete} without a name (the CRM needs one)` : "",
+    `${counts.inCrm} already in the CRM`,
+  ].filter(Boolean);
+  $("#emailCrmSummary").textContent = `${contacts.length} sender${contacts.length === 1 ? "" : "s"}: ${parts.join(", ")}.`
+    + (crmLoaded ? " Matched by email against the contacts downloaded on the Contacts page." : " Sync the Contacts page to check which are already in the CRM.");
+  $("#emailCrmExport").disabled = counts.new + counts.incomplete === 0;
+}
+
 async function loadRows() {
   const { rows, total, counts } = await api.emailResults({ ...query(), limit: PAGE, offset });
   $("#emailRows").replaceChildren(...rows.map(row));
@@ -74,6 +175,7 @@ async function loadRows() {
   $("#emailPrev").disabled = offset === 0;
   $("#emailNext").disabled = offset + rows.length >= total;
   $("#emailExport").disabled = !total;
+  await loadCrmContacts();
 }
 
 export async function loadEmail({ recheck = false } = {}) {
@@ -93,10 +195,49 @@ async function openMessage(uid) {
   if (!m) return;
   current = m;
   $("#emailDialogSubject").textContent = m.subject || "(no subject)";
-  $("#emailDialogMeta").textContent = `${m.fromName ? `${m.fromName} <${m.fromEmail}>` : m.fromEmail} · ${m.date ? new Date(m.date).toLocaleString() : ""}${m.firm ? ` · ${m.firm}` : ""}`;
+  $("#emailDialogMeta").textContent = `${m.fromName ? `${m.fromName} <${m.fromEmail}>` : m.fromEmail} · ${m.date ? new Date(m.date).toLocaleString() : ""}${m.firm ? ` · ${m.firm}` : ""}${m.phone ? ` · ${m.phone}` : ""}${m.contactType ? ` · ${m.contactType}` : ""}`;
   $("#emailDialogWhy").textContent = `${m.level === "likely" ? "Likely" : "Possible"} outreach: ${m.reasons.join(" ")}`;
   $("#emailDialogText").textContent = m.snippet;
   $("#emailDialog").showModal();
+}
+
+/** Ask before adding to Live; resolves true when confirmed. */
+function confirmLive(count) {
+  const dlg = $("#emailCrmConfirm");
+  $("#emailCrmConfirmText").textContent = `Add ${count} contact${count === 1 ? "" : "s"} to the Live CRM?`;
+  dlg.returnValue = "";
+  dlg.showModal();
+  return new Promise((resolve) => dlg.addEventListener("close", () => resolve(dlg.returnValue === "confirm"), { once: true }));
+}
+
+async function addToCrm() {
+  showError($("#emailError"), null);
+  const picked = newSenders().filter((c) => crmPicked.has(c.email)).map(crmValues)
+    .map(({ email, contact_name, phone, company_name, contact_type }) => ({ email, contact_name, phone, company_name, contact_type }));
+  if (!picked.length || !crmTarget) return;
+  const live = crmTarget.id === "live";
+  if (live && !(await confirmLive(picked.length))) return;
+  const btn = $("#emailCrmAdd");
+  btn.disabled = true;
+  btn.textContent = "Adding…";
+  try {
+    const { label, results } = await api.emailAddToCrm({ contacts: picked, confirmLive: live });
+    const added = results.filter((r) => r.ok);
+    const existed = results.filter((r) => r.exists);
+    const failed = results.filter((r) => !r.ok && !r.exists);
+    for (const r of [...added, ...existed]) { crmPicked.delete(r.email); crmEdits.delete(r.email); }
+    crmShown = "";
+    await loadCrmContacts();
+    $("#emailCrmSummary").textContent = [
+      `Added ${added.length} to the ${label} CRM.`,
+      existed.length ? `${existed.length} already there, not changed.` : "",
+      failed.length ? `${failed.length} not added.` : "",
+    ].filter(Boolean).join(" ");
+    if (failed.length) showError($("#emailError"), failed.map((r) => `${r.email}: ${r.error}`).join("\n"));
+  } catch (err) {
+    showError($("#emailError"), err);
+    updateCrmButtons();
+  }
 }
 
 export function initEmail() {
@@ -126,6 +267,18 @@ export function initEmail() {
     try {
       const r = await api.emailExportCsv(query());
       if (r) $("#emailCount").textContent = `Exported ${r.count.toLocaleString()} to ${r.filePath}`;
+    } catch (err) { showError($("#emailError"), err); }
+  });
+  $("#emailCrmAll").addEventListener("change", () => {
+    for (const c of newSenders()) { if ($("#emailCrmAll").checked) crmPicked.add(c.email); else crmPicked.delete(c.email); }
+    crmShown = "";
+    loadCrmContacts();
+  });
+  $("#emailCrmAdd").addEventListener("click", addToCrm);
+  $("#emailCrmExport").addEventListener("click", async () => {
+    try {
+      const r = await api.emailExportCrmContacts();
+      if (r) $("#emailCrmSummary").textContent = `Exported ${r.count.toLocaleString()} contact${r.count === 1 ? "" : "s"} to ${r.filePath}`;
     } catch (err) { showError($("#emailError"), err); }
   });
   $("#emailDialogClose").addEventListener("click", () => $("#emailDialog").close());

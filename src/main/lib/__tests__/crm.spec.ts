@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CONTACT_STATUSES, POSITION_GROUPS, tagNames, apiBase, apiError, changedFields, parseTags, searchContacts, mergeContacts, crmEnvironments, defaultCrmEnvironment } from "../crm.js";
+import { CONTACT_STATUSES, POSITION_GROUPS, tagNames, apiBase, apiError, changedFields, parseTags, searchContacts, mergeContacts, crmEnvironments, defaultCrmEnvironment, newContactFields } from "../crm.js";
 import { CRM_ENVIRONMENTS } from "../../config.js";
 
 describe("apiBase", () => {
@@ -149,5 +149,19 @@ describe("option lists", () => {
     expect(CONTACT_STATUSES).toEqual(["Active", "Inactive", "Prospect"]);
     expect(POSITION_GROUPS[0]).toEqual({ label: "Company Lead", positions: ["Main Contact"] });
     expect(POSITION_GROUPS.flatMap((g) => g.positions)).toHaveLength(41);
+  });
+});
+
+describe("newContactFields", () => {
+  it("keeps the allowed fields, trimmed, and adds tags", () => {
+    expect(newContactFields({ contact_name: " Jo Lee ", email: "Jo@Acme.com ", phone: "", company_name: "Acme", contact_type: "Buyer", status: "x", id: 9 }, ["PE outreach"]))
+      .toEqual({ contact_name: "Jo Lee", email: "jo@acme.com", company_name: "Acme", contact_type: "Buyer", tags: ["PE outreach"] });
+  });
+  it("drops an unknown type", () => {
+    expect(newContactFields({ contact_name: "Jo", contact_type: "Investor" })).toEqual({ contact_name: "Jo" });
+  });
+  it("needs a name and a real email", () => {
+    expect(() => newContactFields({ email: "jo@acme.com" })).toThrow(/name is needed to add jo@acme.com/);
+    expect(() => newContactFields({ contact_name: "Jo", email: "nope" })).toThrow(/not an email/);
   });
 });

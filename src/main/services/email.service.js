@@ -11,10 +11,11 @@
 const { dialog, BrowserWindow } = require("electron");
 const fs = require("node:fs");
 const settings = require("./settings.service");
+const crm = require("./crm.service");
 const { claudeCommand, runClaude, runClaudeText } = require("./tools/claudeCode.runner");
 const {
   GMAIL_READ_TOOLS, PAGE_SIZE, LIST_SCHEMA, BATCH_SCHEMA, SYSTEM, SEARCHES_PER_RUN, connectorState, dayStart,
-  firstSearches, listPrompt, cleanList, readPrompt, cleanBatch, idTime, resultsCsv,
+  firstSearches, listPrompt, cleanList, readPrompt, cleanBatch, idTime, resultsCsv, crmContacts, crmContactsCsv,
 } = require("../lib/emailScan");
 
 // Headless Claude Code starts before claude.ai connectors finish connecting unless told to wait.
@@ -223,6 +224,52 @@ async function exportCsv(win, q) {
   return { filePath, count: rows.length };
 }
 
+/**
+ * The outreach senders as CRM contacts (name, email, phone, company, type), one per sender, each
+ * checked by email against the contacts downloaded from the CRM. Nothing is sent to the CRM here.
+ */
+function crmContactList() {
+  const list = crm.contacts({ limit: Number.MAX_SAFE_INTEGER }).rows;
+  const contacts = crmContacts(scan.results, list);
+  return {
+    contacts,
+    crmLoaded: list.length > 0,
+    counts: {
+      new: contacts.filter((c) => c.status === "new").length,
+      incomplete: contacts.filter((c) => c.status === "incomplete").length,
+      inCrm: contacts.filter((c) => c.status === "in-crm").length,
+    },
+  };
+}
+
+/** Save the contacts not yet in the CRM as CSV with the CRM's field names. */
+async function exportCrmContacts(win) {
+  const rows = crmContactList().contacts.filter((c) => c.status !== "in-crm");
+  if (!rows.length) throw new Error("No new contacts to export: every sender found is already in the CRM.");
+  const { canceled, filePath } = await dialog.showSaveDialog(win, {
+    defaultPath: `pe-outreach-contacts-${new Date().toISOString().slice(0, 10)}.csv`,
+    filters: [{ name: "CSV", extensions: ["csv"] }],
+  });
+  if (canceled || !filePath) return null;
+  fs.writeFileSync(filePath, crmContactsCsv(rows));
+  return { filePath, count: rows.length };
+}
+
+/** The tag every contact added from here carries, so they can be found in the CRM. */
+const CRM_TAG = "PE outreach";
+
+/**
+ * Add senders found to the CRM signed in to. `contacts`: [{ email, contact_name, phone,
+ * company_name, contact_type }] as reviewed on the page; each email must be one of the senders
+ * found. Ones already in the CRM are left alone.
+ */
+async function addToCrm({ contacts = [], confirmLive = false } = {}) {
+  const found = new Map(crmContactList().contacts.map((c) => [c.email, c]));
+  const picked = contacts.filter((c) => found.has(String(c?.email ?? "").trim().toLowerCase()));
+  if (!picked.length) throw new Error("Choose at least one sender to add.");
+  return crm.createContacts({ contacts: picked, tags: [CRM_TAG], confirmLive });
+}
+
 const isRunning = () => !!scan.running;
 
-module.exports = { status, start, stop, clear, results, message, exportCsv, isRunning };
+module.exports = { status, start, stop, clear, results, message, exportCsv, crmContactList, exportCrmContacts, addToCrm, isRunning };

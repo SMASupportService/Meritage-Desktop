@@ -9,7 +9,7 @@ const path = require("node:path");
 const ENV_FILE = path.join(__dirname, "..", "..", ".env");
 if (!app.isPackaged && fs.existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
 
-const { PRELOAD, RENDERER_HTML } = require("./config");
+const { PRELOAD, RENDERER_HTML, APP_ICON } = require("./config");
 const { registerIpc } = require("./ipc");
 const jobs = require("./services/jobs.service");
 const research = require("./services/contactResearch.service");
@@ -17,6 +17,10 @@ const email = require("./services/email.service");
 const companies = require("./services/companies.service");
 const autorun = require("./services/autorun.service");
 const { isAutorunLaunch } = require("./lib/autorun");
+
+// Windows groups taskbar buttons by this id; with Electron's own id the button can show Electron's icon.
+const APP_ID = "com.meritagepartners.desktop"; // the same as package.json build.appId
+if (process.platform === "win32") app.setAppUserModelId(APP_ID);
 
 // One copy at a time: a second launch (say, the user opening the app after it started at login)
 // shows the window that is already open instead of running everything twice.
@@ -36,6 +40,7 @@ function createWindow({ minimized = false } = {}) {
     minWidth: 900,
     minHeight: 600,
     title: "Meritage Desktop",
+    icon: APP_ICON,
     backgroundColor: "#0f1115",
     webPreferences: {
       preload: PRELOAD,
@@ -45,6 +50,15 @@ function createWindow({ minimized = false } = {}) {
     },
   });
   win.removeMenu();
+  if (process.platform === "win32") {
+    // The taskbar button takes its icon from these details; without them it shows the program's
+    // own icon, which is Electron's when running from source.
+    const relaunch = [process.execPath, ...(app.isPackaged ? [] : [app.getAppPath()])].map((p) => `"${p}"`).join(" ");
+    win.setAppDetails({
+      appId: APP_ID, appIconPath: APP_ICON, appIconIndex: 0,
+      relaunchCommand: relaunch, relaunchDisplayName: "Meritage Desktop",
+    });
+  }
   win.loadFile(RENDERER_HTML);
   if (minimized) win.minimize();
   return win;
@@ -54,6 +68,7 @@ function createWindow({ minimized = false } = {}) {
 }
 
 app.whenReady().then(() => {
+  if (process.platform === "darwin" && !app.isPackaged) app.dock?.setIcon(APP_ICON); // the built app uses its own icon
   registerIpc();
   // Started at login (the login item passes --autorun): open minimized and run the chosen services.
   const atLogin = isAutorunLaunch(process.argv);

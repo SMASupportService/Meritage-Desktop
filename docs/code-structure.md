@@ -203,6 +203,7 @@ The Contacts page talks to the CRM's desktop API (`crm_api`, `/api/v1/desktop/*`
 | `GET /desktop/auth/me`, `POST /desktop/auth/logout` | Who is signed in; revoke this token |
 | `GET /desktop/contacts` | Pages of full contacts (`per_page` up to 1000). `updated_since` returns only changes, archived ones with `archived_at` set |
 | `GET` / `PATCH /desktop/contacts/{id}` | One contact; change only the fields sent (tags: the full list) |
+| `POST /desktop/contacts` | Add a contact (the web "Add Contact" form's rules; needs Contacts "create"). 201 with it; 409 with the existing contact when the email is already on file, which is left unchanged. Used by PE outreach's Add to CRM |
 | `GET /desktop/contacts/edited` | Contacts a person already edited (web app or a desktop save), from `activity_logs`: the latest edit and who made it. Not counted: system writes, bulk runs (over 200 edits by one user in an hour, e.g. a GHL re-sync), updates that only set `is_added_to_company`. The research agent skips these |
 | `GET /desktop/contacts/{id}/deal-history` | The contact's part in deals: deal contact, opportunity contact, referrer, buyer target lists (at most 25 each). Read by the research agent. A CRM without it answers 404 and the agent goes on without history |
 
@@ -295,6 +296,25 @@ a Google password or token: Claude keeps the connection.
 - **Results** stay in memory (lost on Clear or quit): searchable, filterable by match, each one
   shown in a dialog with Claude's summary and an "Open in Gmail" link, exportable as CSV
   (`resultsCsv`, formula cells defused).
+
+**Contacts for the CRM.** Reading a thread also gives the sender's phone (from the signature, never
+guessed) and a contact type (`contactType`: Buyer for investors and buy-side advisors, Referrer for
+sell-side advisors, bankers and brokers presenting a deal, Seller for an owner offering their own
+company). `crmContacts` (lib/emailScan.js) turns the results into one contact per sender in the
+CRM's field names (`contact_name`, `email`, `phone`, `company_name`, `contact_type`): the newest
+thread's details win and gaps are filled from older ones; a missing name is taken from an address
+like jo.lee@…, else the contact is "incomplete" (the CRM requires a name). Each is matched by email
+against the contacts downloaded on the Contacts page ("in-crm"). The page lists them under
+"Contacts for the CRM" and exports the ones not yet in the CRM as CSV (`crmContactsCsv`).
+
+**Add to CRM.** New senders can be corrected on the page (name, phone, company, type), ticked and
+added to the CRM signed in to: `email.addToCrm` → `crm.createContacts`, one
+`POST /desktop/contacts` each, the body cleaned by `newContactFields` (lib/crm.js; a name is
+required) and tagged "PE outreach". Live asks for confirmation first. The CRM creates the contact
+the way its "Add Contact" form does (source CRM, cached for the Contacts page, pushed to GHL), except
+that an email already on file is answered with 409 and that contact is left unchanged. Added and
+existing contacts join the downloaded list, so they show as already in the CRM. The endpoint needs
+the Contacts "create" permission.
 
 ### 3.4.4 Automatic start
 
