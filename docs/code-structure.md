@@ -205,6 +205,7 @@ The Contacts page talks to the CRM's desktop API (`crm_api`, `/api/v1/desktop/*`
 | `GET` / `PATCH /desktop/contacts/{id}` | One contact; change only the fields sent (tags: the full list) |
 | `POST /desktop/contacts` | Add a contact (the web "Add Contact" form's rules; needs Contacts "create"). 201 with it; 409 with the existing contact when the email is already on file, which is left unchanged. Used by PE outreach's Add to CRM |
 | `GET /desktop/contacts/edited` | Contacts a person already edited (web app or a desktop save), from `activity_logs`: the latest edit and who made it. Not counted: system writes, bulk runs (over 200 edits by one user in an hour, e.g. a GHL re-sync), updates that only set `is_added_to_company`. The research agent skips these |
+| `GET /desktop/billing/overview` | The Stripe overview the web Billing / Fees page shows (`period=30d\|90d\|12m\|ytd\|all`, `fresh=1` skips the CRM's 2-minute cache): paid and overdue invoices tagged with their deal, totals, MRR, payments recorded in the CRM. Read-only. Needs the "Billing" account feature (User Management → Edit Profile), checked on the server; 403 otherwise. Used by the Accounting page |
 | `GET /desktop/contacts/{id}/deal-history` | The contact's part in deals: deal contact, opportunity contact, referrer, buyer target lists (at most 25 each). Read by the research agent. A CRM without it answers 404 and the agent goes on without history |
 
 Contacts are held in memory only and downloaded again each run: no copy of the CRM is written to
@@ -316,6 +317,24 @@ that an email already on file is answered with 409 and that contact is left unch
 existing contacts join the downloaded list, so they show as already in the CRM. The endpoint needs
 the Contacts "create" permission.
 
+**Accounting** (sidebar → Finance). `billingOverview` in `crm.service.js` reads
+`GET /desktop/billing/overview` with the signed-in session and adds the environment's name; nothing
+is written to the CRM or Stripe, and Stripe's key stays on the CRM server. The page
+(`features/accounting/accounting.js`, rules in `shared/lib/accounting.js`) shows summary cards per
+currency, the overdue invoices (most overdue first), every invoice in the period with search and a
+status filter, and payments recorded in the CRM. Links open Stripe's hosted invoice in the browser.
+The sign-in profile carries `permissions.billing.view`; when it is false the sidebar hides the page.
+A CRM without the endpoint answers 404 and the page says the CRM needs updating.
+
+**Budget vs actual** (sidebar → Finance). Projects, their budget lines (one per category, or a
+single line) and expenses are typed in by hand and kept on this computer in
+`userData/budgets.json`: nothing goes to the CRM and nothing is shared. `services/budget.service.js`
+reads and writes the file (a temporary file then a rename, so a crash can't leave half a file; a file
+it can't read is never overwritten); `lib/budget.js` cleans input (`parseAmount` reads "$1,250",
+"(40)" for a credit), totals each project and category (`summarize`: expenses in a category with no
+budget line show as unbudgeted) and writes the CSV export (text that a spreadsheet would run as a
+formula is prefixed with `'`). Amounts are USD. The page is `features/budget/budget.js`.
+
 ### 3.4.4 Automatic start
 
 **Settings → Automatic start** opens the app when the user signs in to the computer and runs the
@@ -384,11 +403,13 @@ main.js (navigation, startup, job-exit wiring)
 | `api.js` | The single bridge to the main process |
 | `shared/dom.js` | `$`, `$$`, `el`, `show`, `showError` |
 | `shared/state.js` | The little shared UI state (the chosen research agent) |
-| `shared/lib/` | Pure rules: `toolStatus.js`, `provider.js` (agent card text, the Claude API cost question), `format.js` |
+| `shared/lib/` | Pure rules: `toolStatus.js`, `provider.js` (agent card text, the Claude API cost question), `format.js`, `accounting.js` (money, filtering, summary cards) |
 | `features/run-jobs/` | `runJobs.js` (count tiles, job cards, trade/location suggestions), `jobs.js` (start, "Running: …" status), `log.js` (the output log, mirrored to Settings during installs) |
 | `features/companies/` | The Companies table, search, filter, paging, CSV export |
 | `features/auth/` | The CRM sign-in screen shown first (environment, email, password), the startup check, the sidebar account block and Sign out |
 | `features/email/` | The PE outreach page: Gmail connector state, scan progress, results table, message dialog, CSV export |
+| `features/budget/` | The Budget vs actual page: project table with a used bar, category breakdown and expenses of the selected project, the project and expense dialogs, CSV export |
+| `features/accounting/` | The Accounting page: Stripe totals, overdue invoices, invoice list (search, status), payments recorded in the CRM. Read-only |
 | `features/contacts/` | The Contacts table (search, type filter, paging, Sync), the edit dialog, the research agent dialog (`research.js`) |
 | `features/settings/` | `requiredTools.js` (tool rows, install buttons, the Run jobs warning), `settingsForm.js` (connection and research agent form), `autorun.js` (the Automatic start card) |
 
@@ -434,6 +455,8 @@ separate Node.js. They're type-checked by `npm run typecheck` (strict).
 | Contact fields the app shows or edits | `EDITABLE` in `src/main/lib/crm.js`, the dialog in `index.html`, `features/contacts/contacts.js`; the CRM side is `DesktopContactService` / `DesktopContactUpdateRequest` in `crm_api` |
 | The Contacts research agent: prompt, which contacts, what it may change | `src/main/lib/contactResearch.js`; the run in `services/contactResearch.service.js`; the dialog in `features/contacts/research.js` |
 | What counts as PE outreach on the Email page | `SEARCH_TERMS`, `SYSTEM` and `readPrompt` in `src/main/lib/emailScan.js` (and its test) |
+| What the Accounting page shows | `shared/lib/accounting.js` (and its test), `features/accounting/accounting.js`; the data is `DealBillingController::overview` / `StripeBillingService::overview` in `crm_api`, reached through `DesktopBillingController` |
+| Budget categories, how budget vs actual is totalled, its CSV | `src/main/lib/budget.js` (and its test); the page is `features/budget/budget.js` |
 | What the installer includes | `build` in `package.json` |
 
 ---

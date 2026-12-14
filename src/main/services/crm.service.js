@@ -335,4 +335,25 @@ async function createContacts({ contacts: list, tags = [], confirmLive = false }
   return { environment: env?.id ?? null, label: env?.label ?? s.baseUrl, results };
 }
 
-module.exports = { createContacts, status, isSignedIn, verify, login, logout, sync, contacts, contact, contactOptions, updateContact, dealHistory, editedContacts, pushChanges, environments };
+const PERIODS = new Set(["30d", "90d", "12m", "ytd", "all"]);
+
+/**
+ * The Accounting page: the CRM's Stripe overview (invoices paid and overdue, totals, MRR, payments
+ * recorded in the CRM), read-only. fresh: true skips the CRM's few-minute Stripe cache. An older CRM
+ * without the endpoint answers 404.
+ */
+async function billingOverview({ period = "12m", fresh = false } = {}) {
+  const p = PERIODS.has(period) ? period : "12m";
+  try {
+    const { data } = await request("GET", `/desktop/billing/overview?period=${p}${fresh ? "&fresh=1" : ""}`);
+    const s = loadSession();
+    const env = environments().find((e) => e.baseUrl === s?.baseUrl);
+    return { ...data, environment: env?.label ?? s?.baseUrl ?? null };
+  } catch (e) {
+    if (e.status === 404 || e.status === 405) throw new Error("This CRM can't show accounting in the desktop app yet (it needs the latest CRM update).");
+    if (e.status === 503 || e.status === 502) throw new Error(e.body?.message ? `Stripe: ${e.body.message}` : e.message);
+    throw e;
+  }
+}
+
+module.exports = { billingOverview, createContacts, status, isSignedIn, verify, login, logout, sync, contacts, contact, contactOptions, updateContact, dealHistory, editedContacts, pushChanges, environments };

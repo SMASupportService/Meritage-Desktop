@@ -5,6 +5,7 @@ const { applyInput, publicView } = require("./lib/settings");
 const settings = require("./services/settings.service");
 const jobs = require("./services/jobs.service");
 const companies = require("./services/companies.service");
+const budget = require("./services/budget.service");
 const { toolsStatus } = require("./services/tools/tools.service");
 const { installBrew } = require("./services/tools/system.service");
 const { installPostgres } = require("./services/tools/postgres.service");
@@ -46,6 +47,13 @@ const ROUTES = {
   "crm:contact": (_e, id) => crm.contact(id),
   "crm:contactOptions": () => crm.contactOptions(),
   "crm:updateContact": (_e, id, edited) => crm.updateContact(id, edited),
+  "accounting:overview": (_e, o) => crm.billingOverview(o),
+  "budget:list": () => budget.list(),
+  "budget:saveProject": (_e, p) => budget.saveProject(p),
+  "budget:deleteProject": (_e, id) => budget.deleteProject(id),
+  "budget:saveExpense": (_e, x) => budget.saveExpense(x),
+  "budget:deleteExpense": (_e, id) => budget.deleteExpense(id),
+  "budget:exportCsv": (e) => budget.exportCsv(BrowserWindow.fromWebContents(e.sender)),
 
   // Contacts research agent: suggestions only; saving needs the user's approvals.
   "research:start": (_e, o) => research.start(o),

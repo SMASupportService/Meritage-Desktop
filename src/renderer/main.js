@@ -10,6 +10,8 @@ import { initCompanies, loadCompanies } from "./features/companies/companies.js"
 import { initContacts, loadContacts, resetContacts } from "./features/contacts/contacts.js";
 import { initResearch } from "./features/contacts/research.js";
 import { initEmail, loadEmail } from "./features/email/email.js";
+import { initAccounting, loadAccounting, applyAccountingAccess, resetAccounting } from "./features/accounting/accounting.js";
+import { initBudget, loadBudget } from "./features/budget/budget.js";
 import { initAuth, start, sessionEnded } from "./features/auth/auth.js";
 import { initSettingsForm, loadSettings } from "./features/settings/settingsForm.js";
 import { initAutorun, loadAutorun } from "./features/settings/autorun.js";
@@ -22,6 +24,8 @@ $$(".nav").forEach((btn) =>
     if (btn.dataset.view === "companies") loadCompanies();
     if (btn.dataset.view === "contacts") loadContacts();
     if (btn.dataset.view === "email") loadEmail();
+    if (btn.dataset.view === "accounting") loadAccounting();
+    if (btn.dataset.view === "budget") loadBudget();
     if (btn.dataset.view === "settings") { loadSettings(); checkTools(); loadAutorun(); }
   }),
 );
@@ -31,6 +35,8 @@ initCompanies();
 initContacts({ sessionEnded });
 initResearch();
 initEmail();
+initAccounting();
+initBudget();
 initRequiredTools({ onRecheck: loadStats });
 initAutorun();
 initSettingsForm({ onSaved: () => { checkTools(); loadStats(); loadMeta(); } });
@@ -55,8 +61,9 @@ api.onExit(({ job, code, signal }) => {
 
 // Nothing loads until the user is signed in to the CRM (the main process refuses it anyway).
 initAuth({
-  onSignedIn: () => {
+  onSignedIn: (status) => {
     signedIn = true;
+    applyAccountingAccess(status?.user);
     $(".nav[data-view=run]").click();
     api.runningJob().then(setRunning);
     loadSettings().then(checkTools);
@@ -66,6 +73,7 @@ initAuth({
   onSignedOut: () => {
     signedIn = false;
     resetContacts();
+    resetAccounting();
   },
 });
 start();

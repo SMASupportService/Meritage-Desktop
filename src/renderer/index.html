@@ -38,6 +38,9 @@
     <button class="nav" data-view="contacts">Contacts</button>
     <div class="nav-group">Email</div>
     <button class="nav" data-view="email">PE outreach</button>
+    <div class="nav-group" id="accountingGroup">Finance</div>
+    <button class="nav" data-view="accounting" id="accountingNav">Accounting</button>
+    <button class="nav" data-view="budget">Budget vs actual</button>
     <div class="nav-group">App</div>
     <button class="nav" data-view="settings">Settings</button>
     <div class="sidebar-user">
@@ -427,6 +430,171 @@
             <span class="muted-text" id="contactMeta"></span>
             <button type="button" class="ghost" id="contactCancel">Cancel</button>
             <button type="submit" id="contactSave">Save to CRM</button>
+          </div>
+        </form>
+      </dialog>
+    </section>
+
+    <!-- Accounting -->
+    <section class="view" id="view-accounting">
+      <header class="view-head">
+        <h1>Accounting</h1>
+        <div class="toolbar">
+          <select id="acctPeriod" title="Invoices created in"></select>
+          <button class="ghost" id="acctRefresh" title="Ask Stripe again instead of using the CRM's few-minute copy">Refresh</button>
+        </div>
+      </header>
+      <p class="muted-text" id="acctSource"></p>
+      <div class="notice error hidden" id="acctError"></div>
+      <div class="notice warn hidden" id="acctNotice"></div>
+
+      <div id="acctBody" class="hidden">
+        <div class="stats" id="acctStats"></div>
+
+        <section class="acct-section" id="acctOverdue">
+          <h2>Overdue <span class="muted-text" id="acctOverdueTotal"></span></h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Invoice</th><th>Customer</th><th>Deal</th><th>Due</th><th>Days late</th><th class="num">Owed</th><th></th></tr></thead>
+              <tbody id="acctOverdueRows"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="acct-section">
+          <header class="view-head">
+            <h2>Invoices</h2>
+            <div class="toolbar">
+              <input id="acctSearch" type="search" placeholder="Search invoice, customer, deal">
+              <select id="acctStatus">
+                <option value="">Paid and overdue</option>
+                <option value="paid">Paid</option>
+                <option value="overdue">Overdue</option>
+              </select>
+            </div>
+          </header>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Invoice</th><th>Customer</th><th>Deal</th><th>Description</th><th>Created</th><th>Status</th><th class="num">Total</th><th class="num">Due</th><th></th></tr></thead>
+              <tbody id="acctInvoiceRows"></tbody>
+            </table>
+          </div>
+          <div class="pager"><span id="acctInvoiceCount"></span></div>
+        </section>
+
+        <section class="acct-section" id="acctManual">
+          <h2>Payments recorded in the CRM</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Paid on</th><th>Deal</th><th>Method</th><th>Reference</th><th>Stripe invoice</th><th>Recorded by</th><th class="num">Amount</th></tr></thead>
+              <tbody id="acctManualRows"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- Budget vs actual -->
+    <section class="view" id="view-budget">
+      <header class="view-head">
+        <h1>Budget vs actual</h1>
+        <div class="toolbar">
+          <input id="budgetSearch" type="search" placeholder="Search project or client">
+          <button class="ghost" id="budgetExport">Export CSV</button>
+          <button class="ghost" id="budgetAddExpense">Add expense</button>
+          <button id="budgetNewProject">New project</button>
+        </div>
+      </header>
+      <p class="muted-text">Budgets and expenses are entered by hand and saved on this computer only, not in the CRM.</p>
+      <div class="notice error hidden" id="budgetError"></div>
+      <p class="saved hidden" id="budgetSaved"></p>
+
+      <div class="stats" id="budgetStats"></div>
+
+      <div class="empty-state hidden" id="budgetEmpty">
+        <p>No projects yet. Create one with its budget, then add expenses as they come in.</p>
+        <button id="budgetEmptyNew">New project</button>
+      </div>
+
+      <div class="table-wrap" id="budgetTable">
+        <table>
+          <thead>
+            <tr><th>Project</th><th>Client</th><th class="num">Budget</th><th class="num">Actual</th><th class="num">Remaining</th><th>Used</th><th class="num">Expenses</th><th></th></tr>
+          </thead>
+          <tbody id="budgetRows"></tbody>
+        </table>
+      </div>
+
+      <section class="acct-section hidden" id="budgetDetail">
+        <header class="view-head">
+          <h2 id="budgetDetailTitle"></h2>
+          <div class="toolbar">
+            <button class="ghost small" id="budgetDetailEdit">Edit project</button>
+            <button class="small" id="budgetDetailAdd">Add expense</button>
+          </div>
+        </header>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Category</th><th class="num">Budget</th><th class="num">Actual</th><th class="num">Remaining</th><th>Used</th></tr></thead>
+            <tbody id="budgetCategoryRows"></tbody>
+          </table>
+        </div>
+        <h2 class="budget-sub">Expenses</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Date</th><th>Category</th><th>Vendor</th><th>Description</th><th class="num">Amount</th><th></th></tr></thead>
+            <tbody id="budgetExpenseRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <datalist id="budgetCategories"></datalist>
+
+      <dialog id="projectDialog">
+        <form method="dialog" id="projectForm" class="contact-form">
+          <h2 id="projectDialogTitle">New project</h2>
+          <div class="row">
+            <label>Project name <input name="name" required maxlength="120"></label>
+            <label>Client <input name="client" maxlength="120"></label>
+          </div>
+          <label>Notes <input name="notes" maxlength="1000"></label>
+          <h2 class="budget-sub">Budget</h2>
+          <p class="muted-text">One line per category, or a single line for the whole project. Expenses in a category without a line count as unbudgeted.</p>
+          <div id="projectLines"></div>
+          <button type="button" class="ghost small" id="projectAddLine">Add budget line</button>
+          <p class="budget-total" id="projectTotal"></p>
+          <div class="notice error hidden" id="projectError"></div>
+          <div class="row tight dialog-actions">
+            <button type="button" class="danger hidden" id="projectDelete">Delete project</button>
+            <span class="spacer"></span>
+            <button type="button" class="ghost" id="projectCancel">Cancel</button>
+            <button type="submit" id="projectSave">Save</button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog id="expenseDialog">
+        <form method="dialog" id="expenseForm" class="contact-form">
+          <h2 id="expenseDialogTitle">Add expense</h2>
+          <div class="row">
+            <label>Project <select name="projectId" required></select></label>
+            <label>Date <input name="date" type="date" required></label>
+          </div>
+          <div class="row">
+            <label>Category <input name="category" list="budgetCategories" maxlength="60" placeholder="Travel, Software &amp; data…"></label>
+            <label>Amount (USD) <input name="amount" inputmode="decimal" required placeholder="0.00"></label>
+          </div>
+          <div class="row">
+            <label>Vendor <input name="vendor" maxlength="120"></label>
+            <label>Description <input name="description" maxlength="300"></label>
+          </div>
+          <p class="muted-text">Use a negative amount for a refund or credit.</p>
+          <div class="notice error hidden" id="expenseError"></div>
+          <div class="row tight dialog-actions">
+            <button type="button" class="danger hidden" id="expenseDelete">Delete expense</button>
+            <span class="spacer"></span>
+            <button type="button" class="ghost" id="expenseCancel">Cancel</button>
+            <button type="submit">Save</button>
           </div>
         </form>
       </dialog>
