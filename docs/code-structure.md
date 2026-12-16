@@ -371,6 +371,21 @@ chosen services, one after another (so the Claude plan isn't used by three thing
   is marked and the next one still runs. A notification sums it up; Run now does the same on demand.
 - **One copy.** `requestSingleInstanceLock`: opening the app while it runs shows that window.
 
+### 3.4.5 Updates
+
+`services/updater.service.js` (electron-updater) reads the newest GitHub Release at startup, every
+hour while the app is open, when the window is focused again (at most every 10 minutes,
+`lib/updates.js`), and from **Check for updates** in the sidebar. It only runs in the installed app.
+Every change of state goes to the page as `update:status`; `features/updates.js` shows the banner
+above the page and the version line. On Windows the update downloads in the background and installs on
+"Restart now" or the next quit; with a job, research run or scan going, `install` first returns what
+would be stopped so the page can ask. On a Mac the button opens the release page (the app is not
+signed, so it can't replace itself).
+
+A release needs a plain version (`0.2.1`, not `0.2.1-windows`, which ranks below it) and, attached to
+it, the installer, its `.blockmap` and `latest.yml` (Windows), the DMGs and `latest-mac.yml` (Mac).
+`dist/` stays out of Git.
+
 ### 3.5 External tools
 
 | Tool | Service | Used for | Installed with |

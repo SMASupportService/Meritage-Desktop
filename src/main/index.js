@@ -62,10 +62,10 @@ function createWindow({ minimized = false } = {}) {
   }
   win.loadFile(RENDERER_HTML);
   if (minimized) win.minimize();
-  return win;
   // Links open in the system browser, never inside the app.
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
+  return win;
 }
 
 app.whenReady().then(() => {
@@ -75,7 +75,7 @@ app.whenReady().then(() => {
   const atLogin = isAutorunLaunch(process.argv);
   const win = createWindow({ minimized: atLogin });
   autorun.refreshLoginItem();
-  win.webContents.once("did-finish-load", () => updater.checkForUpdates(win));
+  win.webContents.once("did-finish-load", () => updater.start());
   if (atLogin) {
     win.webContents.once("did-finish-load", () => {
       autorun.run({ reason: "login" }).catch((e) => console.error("Automatic run:", e.message));

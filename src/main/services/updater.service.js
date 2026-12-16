@@ -1,53 +1,86 @@
 // Automatic updates from the GitHub Releases of SMASupportService/Meritage-Desktop (package.json
-// build.publish). At startup the installed app reads latest.yml (Windows) or latest-mac.yml (macOS)
-// from the newest release; when it names a higher version than package.json's, the update is offered.
+// build.publish). The installed app reads latest.yml (Windows) or latest-mac.yml (macOS) from the
+// newest release at startup, every hour while it's open, and when the user comes back to it. A
+// version higher than package.json's shows in the app (renderer/features/updates.js).
 //
-// Windows: the installer downloads in the background, then the user is asked "Update ready. Restart now?"
+// Windows: the installer downloads in the background; "Restart now" installs it, and so does the
+//          next quit.
 // macOS: an app that is not signed with an Apple Developer ID cannot install updates itself, so the
-//        user is told a new version is out and can open the release page to download the DMG.
-const { app, dialog, shell } = require("electron");
+//        user gets a link to the release page to download the DMG.
+const { app, BrowserWindow, shell } = require("electron");
 const { autoUpdater } = require("electron-updater");
+const { dueForCheck, CHECK_EVERY_MS } = require("../lib/updates");
+const jobs = require("./jobs.service");
+const research = require("./contactResearch.service");
+const email = require("./email.service");
+const autorun = require("./autorun.service");
 
 const RELEASES_URL = "https://github.com/SMASupportService/Meritage-Desktop/releases/latest";
 const CAN_INSTALL = process.platform === "win32";
 
-function checkForUpdates(win) {
-  if (!app.isPackaged) return; // running from source: nothing to update
+// phase: off (running from source) | idle | checking | current | downloading | ready (Windows:
+// restart to install) | available (macOS: download by hand) | error
+let state = { phase: "idle", version: null, percent: 0, checkedAt: null };
 
-  autoUpdater.autoDownload = CAN_INSTALL;
-  autoUpdater.autoInstallOnAppQuit = CAN_INSTALL; // "Later" still installs on the next quit
+const status = () => ({ ...state, current: app.getVersion() });
 
-  autoUpdater.on("update-downloaded", async ({ version }) => {
-    const { response } = await dialog.showMessageBox(win, {
-      type: "info",
-      title: "Update ready",
-      message: "Update ready. Restart now?",
-      detail: `Meritage Desktop ${version} has been downloaded. Restarting installs it; otherwise it installs the next time you quit.`,
-      buttons: ["Restart now", "Later"],
-      defaultId: 0,
-      cancelId: 1,
-    });
-    if (response === 0) setImmediate(() => autoUpdater.quitAndInstall());
-  });
-
-  if (!CAN_INSTALL) {
-    autoUpdater.on("update-available", async ({ version }) => {
-      const { response } = await dialog.showMessageBox(win, {
-        type: "info",
-        title: "Update available",
-        message: `Meritage Desktop ${version} is available.`,
-        detail: `You have ${app.getVersion()}. Download the new version, then drag it to Applications to replace this one.`,
-        buttons: ["Download", "Later"],
-        defaultId: 0,
-        cancelId: 1,
-      });
-      if (response === 0) shell.openExternal(RELEASES_URL);
-    });
-  }
-
-  // No network, no release yet, or a release without the .yml file: not worth bothering the user.
-  autoUpdater.on("error", (e) => console.error("Update check:", e.message));
-  autoUpdater.checkForUpdates().catch((e) => console.error("Update check:", e.message));
+function set(change) {
+  state = { ...state, ...change };
+  for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send("update:status", status());
 }
 
-module.exports = { checkForUpdates };
+/** Asks GitHub now, unless a check or download is going on or an update is already waiting. */
+async function check() {
+  if (["off", "checking", "downloading", "ready"].includes(state.phase)) return status();
+  // On macOS a version already found keeps its banner while a newer one is looked for.
+  set({ phase: state.phase === "available" ? "available" : "checking", checkedAt: Date.now() });
+  try {
+    await autoUpdater.checkForUpdates(); // the events below move the phase on
+  } catch { /* reported by the "error" event */ }
+  return status();
+}
+
+/** Starts the checks. Call once. */
+function start() {
+  if (!app.isPackaged) return void set({ phase: "off" }); // running from source: nothing to update
+
+  autoUpdater.autoDownload = CAN_INSTALL;
+  autoUpdater.autoInstallOnAppQuit = CAN_INSTALL;
+  autoUpdater.on("update-not-available", () => set({ phase: "current", version: null }));
+  autoUpdater.on("update-available", ({ version }) => set({ phase: CAN_INSTALL ? "downloading" : "available", version, percent: 0 }));
+  autoUpdater.on("download-progress", ({ percent }) => {
+    if (Math.floor(percent) !== state.percent) set({ percent: Math.floor(percent) });
+  });
+  autoUpdater.on("update-downloaded", ({ version }) => set({ phase: "ready", version }));
+  // No network, or a release without the .yml file: the next check tries again.
+  autoUpdater.on("error", (e) => { console.error("Update check:", e.message); if (state.phase !== "ready") set({ phase: "error" }); });
+
+  check();
+  setInterval(check, CHECK_EVERY_MS);
+  app.on("browser-window-focus", () => { if (dueForCheck(state.checkedAt)) check(); });
+}
+
+/** What a restart would cut off, in words for the confirmation; empty when nothing is running. */
+function runningWork() {
+  return [
+    autorun.status().running && "the automatic run",
+    jobs.runningJob() && "a job",
+    research.status().running && "the contacts research agent",
+    email.isRunning() && "the PE outreach scan",
+  ].filter(Boolean);
+}
+
+/**
+ * Windows: closes the app and installs the downloaded update. macOS: opens the release page. With
+ * work running it does nothing and returns { busy: [...] }, unless `force` says to go ahead.
+ */
+function install({ force = false } = {}) {
+  if (state.phase === "available") { shell.openExternal(RELEASES_URL); return { busy: [] }; }
+  if (state.phase !== "ready") throw new Error("There is no update ready to install.");
+  const busy = runningWork();
+  if (busy.length && !force) return { busy };
+  setImmediate(() => autoUpdater.quitAndInstall());
+  return { busy: [] };
+}
+
+module.exports = { start, status, check, install };

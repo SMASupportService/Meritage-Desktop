@@ -18,6 +18,7 @@ import { initSettingsForm, loadSettings } from "./features/settings/settingsForm
 import { initAutorun, loadAutorun } from "./features/settings/autorun.js";
 import { initRequiredTools, checkTools, startOllamaThenPull, TOOL_JOBS } from "./features/settings/requiredTools.js";
 import { initClock } from "./features/clock.js";
+import { initUpdates, loadUpdates } from "./features/updates.js";
 
 $$(".nav").forEach((btn) =>
   btn.addEventListener("click", () => {
@@ -40,6 +41,7 @@ initEmail();
 initAccounting();
 initBudget();
 initAskQwen();
+initUpdates();
 initRequiredTools({ onRecheck: loadStats });
 initAutorun();
 initSettingsForm({ onSaved: () => { checkTools(); loadStats(); loadMeta(); } });
@@ -72,6 +74,7 @@ initAuth({
     loadSettings().then(checkTools);
     loadStats();
     loadMeta();
+    loadUpdates();
   },
   onSignedOut: () => {
     signedIn = false;

@@ -6,6 +6,7 @@ const settings = require("./services/settings.service");
 const jobs = require("./services/jobs.service");
 const companies = require("./services/companies.service");
 const budget = require("./services/budget.service");
+const updater = require("./services/updater.service");
 const accountingAi = require("./services/accountingAi.service");
 const { toolsStatus } = require("./services/tools/tools.service");
 const { installBrew } = require("./services/tools/system.service");
@@ -84,6 +85,11 @@ const ROUTES = {
   "autorun:save": (_e, input) => autorun.save(input),
   "autorun:run": () => autorun.run({ reason: "manual" }),
   "autorun:stop": () => autorun.stop(),
+
+  // New versions of the app.
+  "update:status": () => updater.status(),
+  "update:check": () => updater.check(),
+  "update:install": (_e, o) => updater.install(o),
 
   // Links open in the system browser; only web addresses are allowed.
   "shell:open": (_e, url) => { if (/^https?:\/\//i.test(url)) shell.openExternal(url); },

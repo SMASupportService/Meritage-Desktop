@@ -329,3 +329,13 @@ td.area-item { padding-left: 28px; }
 #askAnswer { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; margin: 8px 0; user-select: text; }
 .ask-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 #askError { margin-top: 10px; }
+
+/* New versions of the app */
+.update-banner { flex-shrink: 0; display: flex; align-items: center; gap: 10px; margin: 8px 24px 0; padding: 10px 12px; border-radius: 6px; font-size: 13px;
+  background: rgba(88, 166, 255, .12); border: 1px solid var(--accent); }
+.update-banner.hidden { display: none; }
+.update-banner span { flex: 1; }
+.app-version { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; padding: 6px 10px 0; font-size: 11px; color: var(--muted); }
+#updateLine { flex-basis: 100%; min-height: 15px; }
+button.link { padding: 0; border: 0; background: none; color: var(--accent); font-size: 11px; cursor: pointer; }
+button.link:hover:not(:disabled) { background: none; text-decoration: underline; }

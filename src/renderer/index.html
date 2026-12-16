@@ -48,10 +48,20 @@
       <button class="ghost small" id="signOut">Sign out</button>
     </div>
     <div class="job-status" id="jobStatus">Idle</div>
+    <div class="app-version">
+      <span id="appVersion"></span>
+      <button class="link" id="updateCheck">Check for updates</button>
+      <span id="updateLine" role="status"></span>
+    </div>
   </nav>
 
   <main>
     <div class="topbar"><time class="clock" id="clock"></time></div>
+    <div class="update-banner hidden" id="updateBanner" role="status">
+      <span id="updateText"></span>
+      <button class="ghost small" id="updateLater">Later</button>
+      <button class="small" id="updateAction"></button>
+    </div>
     <!-- Run jobs -->
     <section class="view active" id="view-run">
       <header class="view-head">
