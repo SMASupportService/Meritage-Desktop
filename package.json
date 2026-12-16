@@ -1,6 +1,6 @@
 {
   "name": "meritage-desktop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Meritage desktop app: run the Blue Book search, details, email and research-agent jobs and browse the results",
   "main": "src/main/index.js",
   "private": true,
