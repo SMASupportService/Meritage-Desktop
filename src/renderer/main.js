@@ -11,7 +11,8 @@ import { initContacts, loadContacts, resetContacts } from "./features/contacts/c
 import { initResearch } from "./features/contacts/research.js";
 import { initEmail, loadEmail } from "./features/email/email.js";
 import { initAccounting, loadAccounting, applyAccountingAccess, resetAccounting } from "./features/accounting/accounting.js";
-import { initBudget, loadBudget } from "./features/budget/budget.js";
+import { initAskQwen, loadAskQwen, resetAskQwen } from "./features/accounting/askQwen.js";
+import { initBudget, loadBudget } from "./features/accounting/budget.js";
 import { initAuth, start, sessionEnded } from "./features/auth/auth.js";
 import { initSettingsForm, loadSettings } from "./features/settings/settingsForm.js";
 import { initAutorun, loadAutorun } from "./features/settings/autorun.js";
@@ -24,8 +25,7 @@ $$(".nav").forEach((btn) =>
     if (btn.dataset.view === "companies") loadCompanies();
     if (btn.dataset.view === "contacts") loadContacts();
     if (btn.dataset.view === "email") loadEmail();
-    if (btn.dataset.view === "accounting") loadAccounting();
-    if (btn.dataset.view === "budget") loadBudget();
+    if (btn.dataset.view === "accounting") { loadBudget(); loadAccounting(); loadAskQwen(); }
     if (btn.dataset.view === "settings") { loadSettings(); checkTools(); loadAutorun(); }
   }),
 );
@@ -37,6 +37,7 @@ initResearch();
 initEmail();
 initAccounting();
 initBudget();
+initAskQwen();
 initRequiredTools({ onRecheck: loadStats });
 initAutorun();
 initSettingsForm({ onSaved: () => { checkTools(); loadStats(); loadMeta(); } });
@@ -74,6 +75,7 @@ initAuth({
     signedIn = false;
     resetContacts();
     resetAccounting();
+    resetAskQwen();
   },
 });
 start();

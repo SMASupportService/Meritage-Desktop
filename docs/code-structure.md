@@ -326,14 +326,29 @@ status filter, and payments recorded in the CRM. Links open Stripe's hosted invo
 The sign-in profile carries `permissions.billing.view`; when it is false the sidebar hides the page.
 A CRM without the endpoint answers 404 and the page says the CRM needs updating.
 
-**Budget vs actual** (sidebar → Finance). Projects, their budget lines (one per category, or a
-single line) and expenses are typed in by hand and kept on this computer in
-`userData/budgets.json`: nothing goes to the CRM and nothing is shared. `services/budget.service.js`
-reads and writes the file (a temporary file then a rename, so a crash can't leave half a file; a file
-it can't read is never overwritten); `lib/budget.js` cleans input (`parseAmount` reads "$1,250",
-"(40)" for a credit), totals each project and category (`summarize`: expenses in a category with no
-budget line show as unbudgeted) and writes the CSV export (text that a spreadsheet would run as a
-formula is prefixed with `'`). Amounts are USD. The page is `features/budget/budget.js`.
+**Budget vs actual** (top of Accounting). Budgets and their expenses are typed in by hand and kept on
+this computer in `userData/budgets.json`: nothing goes to the CRM and nothing is shared. Each budget
+has an area (`AREAS`: overhead, marketing, job, other), a year, and budget lines (one per category,
+or a single line). In the file they are called `projects`; ones saved before areas existed load as
+jobs. A yearly budget only takes expenses dated in its year; a job is measured over its whole life
+and counts in the year it is given (`checkExpenseYears`). `services/budget.service.js` reads and
+writes the file (a temporary file then a rename, so a crash can't leave half a file; a file it can't
+read is never overwritten). `lib/budget.js` cleans input (`parseAmount` reads "$1,250", "(40)" for a
+credit), totals each budget and category (`summarize`: spending in a category with no budget line
+shows as unbudgeted) and writes the CSV export (text a spreadsheet would run as a formula is prefixed
+with `'`). Amounts are USD. The page part is `features/accounting/budget.js`.
+
+**Total picture**. `totalPicture` adds the budgets up for a year: each area, the budgets under it, and
+everything together. Clicking a budget shows its categories and expenses below the table. None of it
+depends on Stripe or the CRM endpoint.
+
+**Ask Qwen** (Accounting). `services/accountingAi.service.js` sends one chat call to Ollama with the
+host and model from Settings, whatever research agent is chosen there, and streams the answer to the
+page (`accounting:aiText`). The message holds the year's budgets and expenses and the Stripe overview
+for the period shown, written out by `lib/accountingAi.js` with every total worked out first. It has
+no tools and no web search, on purpose: accounts must not end up in search queries. It can't change
+anything and nothing is saved. The panel says so when the model isn't local (`staysLocal`: a remote
+Ollama host or an Ollama cloud model). The page part is `features/accounting/askQwen.js`.
 
 ### 3.4.4 Automatic start
 
@@ -408,8 +423,7 @@ main.js (navigation, startup, job-exit wiring)
 | `features/companies/` | The Companies table, search, filter, paging, CSV export |
 | `features/auth/` | The CRM sign-in screen shown first (environment, email, password), the startup check, the sidebar account block and Sign out |
 | `features/email/` | The PE outreach page: Gmail connector state, scan progress, results table, message dialog, CSV export |
-| `features/budget/` | The Budget vs actual page: project table with a used bar, category breakdown and expenses of the selected project, the project and expense dialogs, CSV export |
-| `features/accounting/` | The Accounting page: Stripe totals, overdue invoices, invoice list (search, status), payments recorded in the CRM. Read-only |
+| `features/accounting/` | The Accounting page: budget vs actual (`budget.js`: total picture, categories and expenses, entry dialogs, CSV), then Stripe totals, overdue invoices, invoice list (search, status), payments recorded in the CRM (the Stripe part is read-only) |
 | `features/contacts/` | The Contacts table (search, type filter, paging, Sync), the edit dialog, the research agent dialog (`research.js`) |
 | `features/settings/` | `requiredTools.js` (tool rows, install buttons, the Run jobs warning), `settingsForm.js` (connection and research agent form), `autorun.js` (the Automatic start card) |
 
@@ -456,7 +470,8 @@ separate Node.js. They're type-checked by `npm run typecheck` (strict).
 | The Contacts research agent: prompt, which contacts, what it may change | `src/main/lib/contactResearch.js`; the run in `services/contactResearch.service.js`; the dialog in `features/contacts/research.js` |
 | What counts as PE outreach on the Email page | `SEARCH_TERMS`, `SYSTEM` and `readPrompt` in `src/main/lib/emailScan.js` (and its test) |
 | What the Accounting page shows | `shared/lib/accounting.js` (and its test), `features/accounting/accounting.js`; the data is `DealBillingController::overview` / `StripeBillingService::overview` in `crm_api`, reached through `DesktopBillingController` |
-| Budget categories, how budget vs actual is totalled, its CSV | `src/main/lib/budget.js` (and its test); the page is `features/budget/budget.js` |
+| Budget areas and categories, how budget vs actual is totalled, its CSV | `src/main/lib/budget.js` (and its test); the page is `features/accounting/budget.js` |
+| What Qwen is told about the accounts, and its rules | `src/main/lib/accountingAi.js` (and its test) |
 | What the installer includes | `build` in `package.json` |
 
 ---

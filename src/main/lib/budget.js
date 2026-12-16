@@ -1,7 +1,10 @@
-// Budget vs actual per project, entered by hand: the rules (cleaning input, totals, CSV). The
+// Budget vs actual for overhead, marketing, each job and anything else, entered by hand: the rules (cleaning input, totals, CSV). The
 // service (services/budget.service.js) stores it in userData/budgets.json. Amounts are USD.
 
-const CATEGORIES = ["Staff time", "Travel", "Meals & entertainment", "Software & data", "Legal & professional", "Marketing", "Vendors & contractors", "Other"];
+const CATEGORIES = ["Staff time", "Payroll & benefits", "Rent & office", "Utilities", "Insurance", "Taxes & licenses", "Travel", "Meals & entertainment",
+  "Software & data", "Legal & professional", "Advertising", "Events", "Marketing", "Vendors & contractors", "Other"];
+/** What a budget is for, in the order the total picture lists them. */
+const AREAS = [{ id: "overhead", label: "Overhead" }, { id: "marketing", label: "Marketing" }, { id: "job", label: "Jobs" }, { id: "other", label: "Other" }];
 const UNCATEGORIZED = "Uncategorized";
 
 /** "$12,500.50", "12500.5", "(300)" (accountant's negative) → number; null when empty or not a number. */
@@ -20,10 +23,31 @@ const text = (v, max = 200) => String(v ?? "").trim().replace(/\s+/g, " ").slice
 const category = (v) => text(v, 60) || UNCATEGORIZED;
 const id = (prefix) => `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
-/** A project as saved: name required; budget lines with an amount of 0 or more, one per category. */
+const thisYear = () => new Date().getFullYear();
+
+/** The year a budget counts in. */
+function cleanYear(v) {
+  const y = Number(String(v ?? "").trim() || thisYear());
+  if (!Number.isInteger(y) || y < 2000 || y > 2100) throw new Error("Enter the budget year, like 2026.");
+  return y;
+}
+
+/**
+ * A yearly budget (anything but a job) only takes expenses dated in its year. A job is measured
+ * over its whole life, so its expenses can fall in any year.
+ */
+function checkExpenseYears(project, expenses) {
+  if (project.area === "job") return;
+  const stray = expenses.find((e) => e.projectId === project.id && Number(e.date.slice(0, 4)) !== project.year);
+  if (stray) throw new Error(`"${project.name}" is a ${project.year} budget, but an expense is dated ${stray.date}. Use a ${stray.date.slice(0, 4)} budget for it.`);
+}
+
+/** A budget ("project" in the saved file) as saved: name, area and year; budget lines with an amount of 0 or more, one per category. */
 function cleanProject(input = {}, existing = null) {
   const name = text(input.name, 120);
-  if (!name) throw new Error("A project needs a name.");
+  if (!name) throw new Error("A budget needs a name.");
+  const area = input.area ?? existing?.area ?? "job";
+  if (!AREAS.some((a) => a.id === area)) throw new Error("Pick what the budget is for.");
   const lines = new Map();
   for (const line of input.budgets ?? []) {
     const amount = parseAmount(line?.amount);
@@ -35,7 +59,9 @@ function cleanProject(input = {}, existing = null) {
   return {
     id: existing?.id ?? id("prj"),
     name,
-    client: text(input.client, 120),
+    area,
+    year: cleanYear(input.year ?? existing?.year),
+    client: area === "job" ? text(input.client, 120) : "",
     notes: text(input.notes, 1000),
     budgets: [...lines.values()],
     createdAt: existing?.createdAt ?? new Date().toISOString(),
@@ -45,7 +71,7 @@ function cleanProject(input = {}, existing = null) {
 
 /** An expense as saved: an existing project, a date (YYYY-MM-DD), a non-zero amount (negative = refund or credit). */
 function cleanExpense(input = {}, projectIds = new Set(), existing = null) {
-  if (!projectIds.has(input.projectId)) throw new Error("Pick the project this expense belongs to.");
+  if (!projectIds.has(input.projectId)) throw new Error("Pick the budget this expense belongs to.");
   const date = text(input.date, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(new Date(`${date}T12:00:00`).getTime())) throw new Error("Enter the expense date.");
   const amount = parseAmount(input.amount);
@@ -74,7 +100,7 @@ function csvCell(v) {
 const round = (n) => Math.round(n * 100) / 100;
 
 /**
- * One row per project: budget, actual, remaining (budget − actual), share used, and per category
+ * One row per budget: budget, actual, remaining (budget − actual), share used, and per category
  * (budgeted categories first, in their order, then categories with spending but no budget).
  */
 function summarize({ projects = [], expenses = [] } = {}) {
@@ -92,7 +118,7 @@ function summarize({ projects = [], expenses = [] } = {}) {
     const budget = round(p.budgets.reduce((s, b) => s + b.amount, 0));
     const actual = round(spent.reduce((s, e) => s + e.amount, 0));
     return {
-      id: p.id, name: p.name, client: p.client, budget, actual,
+      id: p.id, name: p.name, area: p.area, year: p.year, client: p.client, budget, actual,
       remaining: round(budget - actual),
       used: budget > 0 ? actual / budget : null,
       over: actual > budget,
@@ -106,16 +132,37 @@ function summarize({ projects = [], expenses = [] } = {}) {
   return { rows, totals: { budget, actual, remaining: round(budget - actual), overCount: rows.filter((r) => r.over).length, projects: rows.length } };
 }
 
-/** Budget vs actual as CSV: one line per project and category, then each project's total. */
+/**
+ * The total picture for one year: each area with its budgets, then everything together. Overhead,
+ * Marketing and Jobs are always listed, so a missing budget is visible; Other only when used.
+ */
+function totalPicture(store, year = thisYear()) {
+  const rows = summarize(store).rows.filter((r) => r.year === year);
+  const sum = (list) => {
+    const budget = round(list.reduce((s, r) => s + r.budget, 0));
+    const actual = round(list.reduce((s, r) => s + r.actual, 0));
+    return { budget, actual, remaining: round(budget - actual), over: actual > budget };
+  };
+  const areas = AREAS.map((a) => ({ ...a, rows: rows.filter((r) => r.area === a.id) }))
+    .filter((a) => a.id !== "other" || a.rows.length)
+    .map((a) => ({ ...a, ...sum(a.rows) }));
+  const years = [...new Set([year, thisYear(), ...(store.projects ?? []).map((p) => p.year)])].sort((a, b) => b - a);
+  return { year, years, areas, totals: { ...sum(rows), overCount: rows.filter((r) => r.over).length, budgets: rows.length } };
+}
+
+/** Budget vs actual as CSV: one line per budget and category, then each budget's total. */
 function budgetCsv(store) {
-  const head = ["Project", "Client", "Category", "Budget", "Actual", "Remaining", "Used %", "Expenses"];
+  const head = ["Year", "Area", "Name", "Client", "Category", "Budget", "Actual", "Remaining", "Used %", "Expenses"];
   const pct = (a, b) => (b > 0 ? Math.round((a / b) * 1000) / 10 : "");
   const lines = [];
-  for (const r of summarize(store).rows) {
-    for (const c of r.categories) lines.push([r.name, r.client, c.category, c.budget, c.actual, c.remaining, pct(c.actual, c.budget), c.count]);
-    lines.push([r.name, r.client, "Total", r.budget, r.actual, r.remaining, pct(r.actual, r.budget), r.expenseCount]);
+  const order = (r) => AREAS.findIndex((a) => a.id === r.area);
+  const rows = summarize(store).rows.sort((a, b) => b.year - a.year || order(a) - order(b) || a.name.localeCompare(b.name));
+  for (const r of rows) {
+    const what = [r.year, AREAS[order(r)].label, r.name, r.client];
+    for (const c of r.categories) lines.push([...what, c.category, c.budget, c.actual, c.remaining, pct(c.actual, c.budget), c.count]);
+    lines.push([...what, "Total", r.budget, r.actual, r.remaining, pct(r.actual, r.budget), r.expenseCount]);
   }
   return "﻿" + [head.join(","), ...lines.map((l) => l.map(csvCell).join(","))].join("\r\n") + "\r\n";
 }
 
-module.exports = { CATEGORIES, UNCATEGORIZED, parseAmount, cleanProject, cleanExpense, summarize, budgetCsv };
+module.exports = { AREAS, CATEGORIES, checkExpenseYears, totalPicture, UNCATEGORIZED, parseAmount, cleanProject, cleanExpense, summarize, budgetCsv };

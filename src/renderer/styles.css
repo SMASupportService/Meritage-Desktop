@@ -310,6 +310,20 @@ tr.total td { font-weight: 600; border-top: 1px solid var(--border); }
 .budget-line input[name=lineCategory] { flex: 2; }
 .budget-line input[name=lineAmount] { flex: 1; text-align: right; }
 .budget-total { font-weight: 600; margin: 10px 0 4px; }
-.empty-state { padding: 30px; text-align: center; border: 1px dashed var(--border); border-radius: 8px; margin-top: 12px; }
-#view-budget td button + button { margin-left: 6px; }
 .acct-section h2.budget-sub { margin-top: 18px; }
+tr.area td { font-weight: 600; background: var(--panel-2); }
+td.area-item { padding-left: 28px; }
+#view-accounting .table-wrap { flex: none; } /* several tables: the page scrolls, not each one */
+#picture .stats { margin-bottom: 14px; }
+#picture .table-wrap + p { margin-top: 8px; }
+#picture .toolbar button { white-space: nowrap; }
+#picture .toolbar select { width: auto; }
+
+/* Accounting: Ask Qwen */
+.ask-presets { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.ask-form { display: flex; gap: 8px; }
+.ask-form input { flex: 1; min-width: 0; }
+.ask-result { margin-top: 10px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
+#askAnswer { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; margin: 8px 0; user-select: text; }
+.ask-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#askError { margin-top: 10px; }

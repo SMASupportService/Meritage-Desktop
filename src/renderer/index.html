@@ -40,7 +40,6 @@
     <button class="nav" data-view="email">PE outreach</button>
     <div class="nav-group" id="accountingGroup">Finance</div>
     <button class="nav" data-view="accounting" id="accountingNav">Accounting</button>
-    <button class="nav" data-view="budget">Budget vs actual</button>
     <div class="nav-group">App</div>
     <button class="nav" data-view="settings">Settings</button>
     <div class="sidebar-user">
@@ -439,6 +438,79 @@
     <section class="view" id="view-accounting">
       <header class="view-head">
         <h1>Accounting</h1>
+      </header>
+
+      <section class="acct-section" id="picture">
+        <header class="view-head">
+          <h2>Total picture: budget vs actual</h2>
+          <div class="toolbar">
+            <select id="pictureYear" title="Budget year"></select>
+            <button class="ghost" id="budgetExport">Export CSV</button>
+            <button class="ghost" id="budgetAddExpense">Add expense</button>
+            <button id="budgetNewProject">New budget</button>
+          </div>
+        </header>
+        <div class="notice error hidden" id="budgetError"></div>
+        <p class="saved hidden" id="budgetSaved"></p>
+        <div class="stats" id="pictureStats"></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Area</th><th class="num">Budget</th><th class="num">Actual</th><th class="num">Remaining</th><th>Used</th><th></th></tr></thead>
+            <tbody id="pictureRows"></tbody>
+          </table>
+        </div>
+        <p class="muted-text">Budgets and expenses are entered by hand and saved on this computer only, not in the CRM. Click a line for its categories and expenses.</p>
+      </section>
+
+      <section class="acct-section hidden" id="budgetDetail">
+        <header class="view-head">
+          <h2 id="budgetDetailTitle"></h2>
+          <div class="toolbar">
+            <button class="ghost small" id="budgetDetailEdit">Edit budget</button>
+            <button class="small" id="budgetDetailAdd">Add expense</button>
+          </div>
+        </header>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Category</th><th class="num">Budget</th><th class="num">Actual</th><th class="num">Remaining</th><th>Used</th></tr></thead>
+            <tbody id="budgetCategoryRows"></tbody>
+          </table>
+        </div>
+        <h2 class="budget-sub">Expenses</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Date</th><th>Category</th><th>Vendor</th><th>Description</th><th class="num">Amount</th><th></th></tr></thead>
+            <tbody id="budgetExpenseRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="acct-section" id="askQwen">
+        <h2>Ask Qwen</h2>
+        <p class="muted-text" id="askWhere"></p>
+        <div class="ask-presets">
+          <button type="button" class="ask-button" id="askSummary">Summarize</button>
+          <button type="button" class="ghost ask-button" data-ask="What is over budget or close to it?">What is over budget?</button>
+          <button type="button" class="ghost ask-button" data-ask="Where is most of the money going?">Where is the money going?</button>
+          <button type="button" class="ghost ask-button" data-ask="Which invoices are overdue, and which should we chase first?">What should we chase?</button>
+        </div>
+        <form id="askForm" class="ask-form">
+          <input id="askInput" maxlength="1000" placeholder="Ask about these figures, e.g. How much is left for marketing?" aria-label="Question for Qwen">
+          <button class="ask-button">Ask</button>
+        </form>
+        <div class="notice error hidden" id="askError"></div>
+        <div class="ask-result hidden" id="askResult">
+          <strong id="askQuestionShown"></strong>
+          <p id="askAnswer"></p>
+          <div class="ask-foot">
+            <span class="muted-text" id="askState" role="status"></span>
+            <button type="button" class="ghost small hidden" id="askStop">Stop</button>
+          </div>
+        </div>
+      </section>
+
+      <header class="view-head acct-section">
+        <h2>Billing from Stripe</h2>
         <div class="toolbar">
           <select id="acctPeriod" title="Invoices created in"></select>
           <button class="ghost" id="acctRefresh" title="Ask Stripe again instead of using the CRM's few-minute copy">Refresh</button>
@@ -492,80 +564,30 @@
           </div>
         </section>
       </div>
-    </section>
-
-    <!-- Budget vs actual -->
-    <section class="view" id="view-budget">
-      <header class="view-head">
-        <h1>Budget vs actual</h1>
-        <div class="toolbar">
-          <input id="budgetSearch" type="search" placeholder="Search project or client">
-          <button class="ghost" id="budgetExport">Export CSV</button>
-          <button class="ghost" id="budgetAddExpense">Add expense</button>
-          <button id="budgetNewProject">New project</button>
-        </div>
-      </header>
-      <p class="muted-text">Budgets and expenses are entered by hand and saved on this computer only, not in the CRM.</p>
-      <div class="notice error hidden" id="budgetError"></div>
-      <p class="saved hidden" id="budgetSaved"></p>
-
-      <div class="stats" id="budgetStats"></div>
-
-      <div class="empty-state hidden" id="budgetEmpty">
-        <p>No projects yet. Create one with its budget, then add expenses as they come in.</p>
-        <button id="budgetEmptyNew">New project</button>
-      </div>
-
-      <div class="table-wrap" id="budgetTable">
-        <table>
-          <thead>
-            <tr><th>Project</th><th>Client</th><th class="num">Budget</th><th class="num">Actual</th><th class="num">Remaining</th><th>Used</th><th class="num">Expenses</th><th></th></tr>
-          </thead>
-          <tbody id="budgetRows"></tbody>
-        </table>
-      </div>
-
-      <section class="acct-section hidden" id="budgetDetail">
-        <header class="view-head">
-          <h2 id="budgetDetailTitle"></h2>
-          <div class="toolbar">
-            <button class="ghost small" id="budgetDetailEdit">Edit project</button>
-            <button class="small" id="budgetDetailAdd">Add expense</button>
-          </div>
-        </header>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Category</th><th class="num">Budget</th><th class="num">Actual</th><th class="num">Remaining</th><th>Used</th></tr></thead>
-            <tbody id="budgetCategoryRows"></tbody>
-          </table>
-        </div>
-        <h2 class="budget-sub">Expenses</h2>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Date</th><th>Category</th><th>Vendor</th><th>Description</th><th class="num">Amount</th><th></th></tr></thead>
-            <tbody id="budgetExpenseRows"></tbody>
-          </table>
-        </div>
-      </section>
 
       <datalist id="budgetCategories"></datalist>
 
       <dialog id="projectDialog">
         <form method="dialog" id="projectForm" class="contact-form">
-          <h2 id="projectDialogTitle">New project</h2>
+          <h2 id="projectDialogTitle">New budget</h2>
           <div class="row">
-            <label>Project name <input name="name" required maxlength="120"></label>
-            <label>Client <input name="client" maxlength="120"></label>
+            <label>For <select name="area"></select></label>
+            <label>Year <input name="year" type="number" min="2000" max="2100" required></label>
+          </div>
+          <p class="muted-text" id="projectAreaHint"></p>
+          <div class="row">
+            <label>Name <input name="name" required maxlength="120"></label>
+            <label id="projectClient">Client <input name="client" maxlength="120"></label>
           </div>
           <label>Notes <input name="notes" maxlength="1000"></label>
           <h2 class="budget-sub">Budget</h2>
-          <p class="muted-text">One line per category, or a single line for the whole project. Expenses in a category without a line count as unbudgeted.</p>
+          <p class="muted-text">One line per category, or a single line for the whole budget. Expenses in a category without a line count as unbudgeted.</p>
           <div id="projectLines"></div>
           <button type="button" class="ghost small" id="projectAddLine">Add budget line</button>
           <p class="budget-total" id="projectTotal"></p>
           <div class="notice error hidden" id="projectError"></div>
           <div class="row tight dialog-actions">
-            <button type="button" class="danger hidden" id="projectDelete">Delete project</button>
+            <button type="button" class="danger hidden" id="projectDelete">Delete budget</button>
             <span class="spacer"></span>
             <button type="button" class="ghost" id="projectCancel">Cancel</button>
             <button type="submit" id="projectSave">Save</button>
@@ -577,7 +599,7 @@
         <form method="dialog" id="expenseForm" class="contact-form">
           <h2 id="expenseDialogTitle">Add expense</h2>
           <div class="row">
-            <label>Project <select name="projectId" required></select></label>
+            <label>Budget <select name="projectId" required></select></label>
             <label>Date <input name="date" type="date" required></label>
           </div>
           <div class="row">

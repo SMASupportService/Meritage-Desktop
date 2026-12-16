@@ -6,6 +6,7 @@ const settings = require("./services/settings.service");
 const jobs = require("./services/jobs.service");
 const companies = require("./services/companies.service");
 const budget = require("./services/budget.service");
+const accountingAi = require("./services/accountingAi.service");
 const { toolsStatus } = require("./services/tools/tools.service");
 const { installBrew } = require("./services/tools/system.service");
 const { installPostgres } = require("./services/tools/postgres.service");
@@ -48,7 +49,11 @@ const ROUTES = {
   "crm:contactOptions": () => crm.contactOptions(),
   "crm:updateContact": (_e, id, edited) => crm.updateContact(id, edited),
   "accounting:overview": (_e, o) => crm.billingOverview(o),
+  "accounting:aiInfo": () => accountingAi.info(),
+  "accounting:ask": (e, o) => accountingAi.ask(o, (t) => { if (!e.sender.isDestroyed()) e.sender.send("accounting:aiText", t); }),
+  "accounting:askStop": () => accountingAi.stop(),
   "budget:list": () => budget.list(),
+  "budget:picture": (_e, o) => budget.picture(o),
   "budget:saveProject": (_e, p) => budget.saveProject(p),
   "budget:deleteProject": (_e, id) => budget.deleteProject(id),
   "budget:saveExpense": (_e, x) => budget.saveExpense(x),
@@ -85,7 +90,7 @@ const ROUTES = {
 };
 
 /** The only calls allowed before the user signs in to the CRM: everything else is locked. */
-const PUBLIC = new Set(["crm:status", "crm:verify", "crm:login", "crm:logout", "shell:open"]);
+const PUBLIC = new Set(["crm:status", "crm:verify", "crm:login", "crm:logout", "shell:open", "accounting:askStop"]);
 
 function registerIpc() {
   for (const [channel, fn] of Object.entries(ROUTES)) {
