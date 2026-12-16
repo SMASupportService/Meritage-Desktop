@@ -17,6 +17,7 @@ import { initAuth, start, sessionEnded } from "./features/auth/auth.js";
 import { initSettingsForm, loadSettings } from "./features/settings/settingsForm.js";
 import { initAutorun, loadAutorun } from "./features/settings/autorun.js";
 import { initRequiredTools, checkTools, startOllamaThenPull, TOOL_JOBS } from "./features/settings/requiredTools.js";
+import { initClock } from "./features/clock.js";
 
 $$(".nav").forEach((btn) =>
   btn.addEventListener("click", () => {
@@ -30,6 +31,7 @@ $$(".nav").forEach((btn) =>
   }),
 );
 
+initClock();
 initRunJobs();
 initCompanies();
 initContacts({ sessionEnded });

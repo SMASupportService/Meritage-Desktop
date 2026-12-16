@@ -16,6 +16,7 @@ const research = require("./services/contactResearch.service");
 const email = require("./services/email.service");
 const companies = require("./services/companies.service");
 const autorun = require("./services/autorun.service");
+const updater = require("./services/updater.service");
 const { isAutorunLaunch } = require("./lib/autorun");
 
 // Windows groups taskbar buttons by this id; with Electron's own id the button can show Electron's icon.
@@ -74,6 +75,7 @@ app.whenReady().then(() => {
   const atLogin = isAutorunLaunch(process.argv);
   const win = createWindow({ minimized: atLogin });
   autorun.refreshLoginItem();
+  win.webContents.once("did-finish-load", () => updater.checkForUpdates(win));
   if (atLogin) {
     win.webContents.once("did-finish-load", () => {
       autorun.run({ reason: "login" }).catch((e) => console.error("Automatic run:", e.message));

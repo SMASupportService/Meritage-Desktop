@@ -1,6 +1,6 @@
 {
   "name": "meritage-desktop",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Meritage desktop app: run the Blue Book search, details, email and research-agent jobs and browse the results",
   "main": "src/main/index.js",
   "private": true,
@@ -21,6 +21,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",
     "cheerio": "^1.2.0",
+    "electron-updater": "^6.8.11",
     "pg": "^8.23.1",
     "zod": "^4.6.7"
   },
@@ -55,7 +56,8 @@
     "nsis": {
       "oneClick": false,
       "perMachine": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Meritage-Desktop-Setup-${version}.${ext}"
     },
     "mac": {
       "target": [
@@ -68,7 +70,13 @@
         }
       ],
       "category": "public.app-category.business",
-      "icon": "build/icon.png"
+      "icon": "build/icon.png",
+      "artifactName": "Meritage-Desktop-${version}-${arch}.${ext}"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "SMASupportService",
+      "repo": "Meritage-Desktop"
     }
   }
 }
