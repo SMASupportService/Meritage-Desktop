@@ -106,12 +106,13 @@ preload.js ──IPC──► ipc.js ─► services/*.service.js ─► lib/*.j
 | --- | --- |
 | `index.js` | App lifecycle: creates the window, registers IPC, stops the running job and closes the pool on quit |
 | `config.js` | Fixed values and paths: default database URL, Ollama host, Qwen model, PostgreSQL version, `SCRIPTS_DIR` |
-| `ipc.js` | Every IPC channel (`settings:*`, `meta:get`, `job:*`, `db:*`, `tools:*`, `crm:*`, `research:*`, `email:*`, `shell:open`). Locked until CRM sign-in: only the `PUBLIC` channels (`crm:status`, `crm:verify`, `crm:login`, `crm:logout`, `shell:open`) answer before it |
+| `ipc.js` | Every IPC channel (`settings:*`, `meta:get`, `job:*`, `db:*`, `tools:*`, `crm:*`, `research:*`, `email:*`, `autorun:*`, `heartbeat:refresh`, `shell:open`). Locked until CRM sign-in: only the `PUBLIC` channels (`crm:status`, `crm:verify`, `crm:login`, `crm:logout`, `shell:open`) answer before it |
 | `services/settings.service.js` | Loads and saves `settings.json` in the app's userData folder; keys encrypted with `safeStorage`. `onSave` listeners (the database pool reconnects) |
-| `services/jobs.service.js` | `runProcess` (one at a time, streams output), `startJob`, `stopJob`, `loadMeta` (trade/region lists from the search script), `nodeCommand` (which Node.js and env run the scripts) |
+| `services/jobs.service.js` | `runProcess` (one at a time, streams output, keeps the script's `BLUEBOOK_RESULT` line as `result`), `startJob`, `stopJob`, `loadMeta` (trade/region lists from the search script), `nodeCommand` (which Node.js and env run the scripts) |
 | `services/companies.service.js` | The `pg` pool; Run jobs counts (`stats`), the Companies list, CSV export |
 | `services/crm.service.js` | The Orchard CRM connection: sign in / out, the encrypted token (`crm-session.json`), downloading every contact and syncing changes, saving contact edits, deal history, saving research changes to a chosen environment (`pushChanges`) |
-| `services/autorun.service.js` | The automatic run: opening at login (Windows login item, Mac LaunchAgent) and running the chosen services one after another (3.4.4) |
+| `services/autorun.service.js` | The automatic run: opening at login (Windows login item, Mac LaunchAgent), the weekday schedule timer, running the chosen services one after another, and the Orchard check-in at the end (3.4.4) |
+| `services/heartbeat.service.js` | Orchard's heartbeats (`GET /desktop/heartbeats`): polled at startup and hourly while signed in, one notification per missed job per day; keeps `heartbeat.json` (last scheduled run date, notified days) |
 | `services/contactResearch.service.js` | The Contacts research agent: picks contacts, runs the chosen agent (Qwen or Claude Code) per contact, keeps the suggestions for review (3.4.2) |
 | `services/tools/` | Required tools: `system.service.js` (winget, Homebrew), `postgres.service.js`, `ollama.service.js`, `node.service.js`, `claude-code.service.js`, and `tools.service.js` which gathers them for Settings |
 | `lib/settings.js` | Defaults, `applyInput` (what a Settings save may change), `publicView` (what the page may see: never the keys), `scriptEnv` (the scripts' environment) |
@@ -122,7 +123,9 @@ preload.js ──IPC──► ipc.js ─► services/*.service.js ─► lib/*.j
 | `services/tools/claudeCode.runner.js` | Runs `claude -p` headless on the user's plan (finds the command, strips API keys, prompt on stdin, JSON answer); shared by the research agent and the Email page |
 | `services/tools/qwen.runner.js` | One question for the local Qwen model with web search and a JSON answer (`askQwen` from the Blue Book agent, with the Qwen settings); used by the Contacts research agent |
 | `lib/emailScan.js` | Email rules: search phrases, the connector state from `claude mcp list`, the per-page prompt and answer schema, checking answers, Gmail links, firm from domain, CSV |
-| `lib/autorun.js` | Automatic run rules: its settings (`cleanAutorun`), the steps and why one is skipped (`autorunSteps`), the login launch arguments, the LaunchAgent plist, the notification text |
+| `lib/autorun.js` | Automatic run rules: its settings (`cleanAutorun`, `cleanSchedule`), the steps and why one is skipped (`autorunSteps`), the schedule (`isDue`, `nextRunAt`), the check-in body and status (`checkinPayload`, `checkinStatus`), the login launch arguments, the LaunchAgent plist, the notification text |
+| `lib/bluebookResult.js` | Reading the Blue Book scripts' last stdout line, `BLUEBOOK_RESULT {json}`, and summing its metrics across steps |
+| `lib/heartbeat.js` | Orchard heartbeat rules: checking the response, which missed jobs still need a notification today |
 | `lib/contactResearch.js` | Research agent rules: candidates, type from deal history, prompt and answer schema, checking answers, matching a contact across CRMs, what an approval may change |
 | `lib/tools.js` | PostgreSQL password rule, local connection string, Ollama model matching |
 
@@ -369,6 +372,17 @@ chosen services, one after another (so the Claude plan isn't used by three thing
 - **The run.** `index.js` sees `--autorun`, opens the window minimized and starts it once the page
   has loaded. It needs the saved CRM sign-in (`crm.verify`); otherwise nothing runs. A failed step
   is marked and the next one still runs. A notification sums it up; Run now does the same on demand.
+- **Schedule.** Optional: weekdays and a local time (`autorun.schedule`, off by default, Mon–Fri
+  07:00). Checked every minute while the app is open; runs at most once a day (the date is kept in
+  `heartbeat.json`) and catches up later that day if the computer was off or asleep. A sleeping Mac
+  doesn't fire it: Orchard notices the missing check-in.
+- **Check-in.** After every run (login, schedule, Run now) `POST /desktop/checkins` with
+  `{ job: "bluebook", status: ok|partial|failed, started_at, finished_at, host, metrics, steps, note? }`.
+  `metrics` (records_processed, new_records, emails_found, verified_emails) are summed from each Blue
+  Book step's `BLUEBOOK_RESULT` line (see `RESULT_PREFIX` in `bluebook-search.ts` for what counts as
+  verified). A failed check-in is only shown on the card; signed out, it is skipped.
+- **Missed runs.** `heartbeat.service.js` polls `GET /desktop/heartbeats`; a missed job gets one
+  notification a day, and the Run page header shows the last check-in. An older CRM (404) shows nothing.
 - **One copy.** `requestSingleInstanceLock`: opening the app while it runs shows that window.
 
 ### 3.4.5 Updates
@@ -433,8 +447,8 @@ main.js (navigation, startup, job-exit wiring)
 | `api.js` | The single bridge to the main process |
 | `shared/dom.js` | `$`, `$$`, `el`, `show`, `showError` |
 | `shared/state.js` | The little shared UI state (the chosen research agent) |
-| `shared/lib/` | Pure rules: `toolStatus.js`, `provider.js` (agent card text, the Claude API cost question), `format.js`, `accounting.js` (money, filtering, summary cards) |
-| `features/run-jobs/` | `runJobs.js` (count tiles, job cards, trade/location suggestions), `jobs.js` (start, "Running: …" status), `log.js` (the output log, mirrored to Settings during installs) |
+| `shared/lib/` | Pure rules: `toolStatus.js`, `provider.js` (agent card text, the Claude API cost question), `format.js`, `accounting.js` (money, filtering, summary cards), `heartbeatText.js` (the Run page heartbeat line) |
+| `features/run-jobs/` | `runJobs.js` (count tiles, job cards, trade/location suggestions), `jobs.js` (start, "Running: …" status), `log.js` (the output log, mirrored to Settings during installs), `heartbeat.js` (the "Orchard: last check-in" line) |
 | `features/companies/` | The Companies table, search, filter, paging, CSV export |
 | `features/auth/` | The CRM sign-in screen shown first (environment, email, password), the startup check, the sidebar account block and Sign out |
 | `features/email/` | The PE outreach page: Gmail connector state, scan progress, results table, message dialog, CSV export |

@@ -66,6 +66,7 @@
     <section class="view active" id="view-run">
       <header class="view-head">
         <h1>Blue Book jobs</h1>
+        <span class="heartbeat muted-text hidden" id="heartbeat" title="The automatic run's last check-in with Orchard"></span>
         <button class="ghost" id="refreshStats">Refresh</button>
       </header>
       <div class="notice warn hidden" id="toolsBanner">
@@ -683,6 +684,24 @@
         <label class="check"><input name="startAtLogin" type="checkbox"> Open Meritage Desktop when I sign in to this computer, and run the services below</label>
         <small class="muted-text" id="autorunNote">They run one after another, so your Claude plan isn't used by three things at once. You stay signed in to the CRM; if the sign-in has expired, nothing runs.</small>
 
+        <label class="check"><input name="scheduleEnabled" type="checkbox"> <span><strong>Schedule</strong>: also run them on these days at this time, once a day, while the app is open</span></label>
+        <div class="autorun-fields">
+          <div class="row tight autorun-days">
+            <label class="check"><input name="scheduleDay" type="checkbox" value="1"> Mon</label>
+            <label class="check"><input name="scheduleDay" type="checkbox" value="2"> Tue</label>
+            <label class="check"><input name="scheduleDay" type="checkbox" value="3"> Wed</label>
+            <label class="check"><input name="scheduleDay" type="checkbox" value="4"> Thu</label>
+            <label class="check"><input name="scheduleDay" type="checkbox" value="5"> Fri</label>
+            <label class="check"><input name="scheduleDay" type="checkbox" value="6"> Sat</label>
+            <label class="check"><input name="scheduleDay" type="checkbox" value="7"> Sun</label>
+          </div>
+          <div class="row tight">
+            <label class="autorun-time">Time <input name="scheduleTime" type="time" value="07:00"></label>
+            <small class="muted-text" id="autorunNext"></small>
+          </div>
+          <small class="muted-text">A computer that's asleep or off at that time doesn't run (it catches up later that day if the app is open); Orchard notices a missed run either way.</small>
+        </div>
+
         <label class="check"><input name="blueBook" type="checkbox"> <span><strong>Blue Book</strong>: search → fill details → find emails → research agent</span></label>
         <div class="autorun-fields">
           <div class="row">
@@ -713,6 +732,7 @@
         </div>
         <div class="notice error hidden" id="autorunError"></div>
         <ol class="autorun-steps hidden" id="autorunSteps"></ol>
+        <small class="muted-text hidden" id="autorunCheckin"></small>
       </form>
 
       <div class="settings">

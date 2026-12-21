@@ -361,6 +361,40 @@ export function normalizeWebsite(raw: string): string {
   }
 }
 
+/**
+ * The structured result of one run, printed as the last line on stdout so the desktop app can read
+ * it (the human-readable "Done." line stays on stderr). One line: `BLUEBOOK_RESULT {json}`.
+ *
+ * Common fields (every mode):
+ *   records_processed  companies this run looked at
+ *   new_records        companies newly saved to the database (only the search adds companies)
+ *   emails_found       email addresses found this run
+ *   verified_emails    the subset of emails_found we are confident belong to the company. Kept
+ *                      deliberately conservative:
+ *                      - emails step: addresses the scraper read directly off the company's own
+ *                        website, counted only when that website came from the Blue Book listing
+ *                        (agent_confidence IS NULL) or from an agent finding with confidence
+ *                        "high". Emails off a website the agent found at "medium" don't count.
+ *                      - agent step: addresses saved from findings with agent_confidence "high"
+ *                        (the top of high | medium | low | none). "medium" emails are saved but
+ *                        not counted as verified; low/none emails are never saved.
+ *                      - search and details steps find no emails: 0.
+ * Each mode adds a few extras (websites_found, unreachable, candidates, ...).
+ */
+export const RESULT_PREFIX = "BLUEBOOK_RESULT ";
+export interface BluebookResult {
+  mode: "search" | "details" | "emails" | "agent";
+  records_processed: number;
+  new_records: number;
+  emails_found: number;
+  verified_emails: number;
+  [extra: string]: unknown;
+}
+export const resultLine = (r: BluebookResult) => RESULT_PREFIX + JSON.stringify(r);
+export function printResult(r: BluebookResult) {
+  console.log(resultLine(r));
+}
+
 /** Visit a company's website (home page + up to 2 contact/about pages) and collect emails. */
 async function findEmails(client: Client, website: string): Promise<string[] | null> {
   // Many sites no longer answer on plain http, so try https first and fall back to http.
@@ -438,18 +472,25 @@ async function fillDetails(db: pg.Client, client: Client, limit?: number) {
     }
   }
   console.error(`\nDone. ${withSite} of ${res.rows.length} companies list a website. Run "npm run emails" next.`);
+  printResult({
+    mode: "details", records_processed: i, new_records: 0, emails_found: 0, verified_emails: 0,
+    websites_found: withSite, candidates: res.rows.length,
+  });
 }
 
 /** Fill in emails for saved companies that have a website and haven't been checked yet. */
 async function fillEmails(db: pg.Client, client: Client, limit?: number, recheck = false) {
-  const res = await db.query<{ proview_id: string; company: string; website: string }>(
-    `SELECT proview_id, company, website FROM companies
+  const res = await db.query<{ proview_id: string; company: string; website: string; agent_confidence: string | null }>(
+    `SELECT proview_id, company, website, agent_confidence FROM companies
      WHERE website IS NOT NULL ${recheck ? "" : "AND emails_checked_at IS NULL"}
      ORDER BY company ${limit ? `LIMIT ${Math.floor(limit)}` : ""}`,
   );
   console.error(`${res.rows.length} companies to check.`);
   let i = 0;
   let withEmail = 0;
+  let unreachable = 0;
+  let emailsFound = 0;
+  let verified = 0;
   for (const r of res.rows) {
     console.error(`(${++i}/${res.rows.length}) ${r.company} - ${r.website}`);
     let emails: string[] | null = null;
@@ -459,6 +500,10 @@ async function fillEmails(db: pg.Client, client: Client, limit?: number, recheck
       console.error(`  ! ${(e as Error).message}`);
     }
     if (emails?.length) withEmail++;
+    if (emails === null) unreachable++;
+    emailsFound += emails?.length ?? 0;
+    // See RESULT_PREFIX: emails off a website the agent wasn't sure of aren't counted as verified.
+    if (r.agent_confidence == null || r.agent_confidence === "high") verified += emails?.length ?? 0;
     console.error(emails === null ? "  site unreachable" : `  ${emails.length ? emails.join(", ") : "no email found"}`);
     // Unreachable sites stay unchecked so the next run tries again. Sites that loaded are marked
     // checked even with no email, so re-runs skip them (use --recheck to redo).
@@ -469,6 +514,10 @@ async function fillEmails(db: pg.Client, client: Client, limit?: number, recheck
     );
   }
   console.error(`\nDone. Found emails for ${withEmail} of ${res.rows.length} companies.`);
+  printResult({
+    mode: "emails", records_processed: res.rows.length, new_records: 0, emails_found: emailsFound,
+    verified_emails: verified, companies_with_email: withEmail, unreachable,
+  });
 }
 
 export function parseResults(html: string): { companies: Company[]; totalPages: number } {
@@ -812,6 +861,10 @@ async function main() {
     await db.end();
   }
   console.error(`\nDone. ${seen.size} unique companies found, ${totalAdded} new saved to the database.`);
+  printResult({
+    mode: "search", records_processed: seen.size, new_records: totalAdded, emails_found: 0, verified_emails: 0,
+    searches: total, with_details: detailed.size,
+  });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

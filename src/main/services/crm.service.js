@@ -356,4 +356,27 @@ async function billingOverview({ period = "12m", fresh = false } = {}) {
   }
 }
 
-module.exports = { billingOverview, createContacts, status, isSignedIn, verify, login, logout, sync, contacts, contact, contactOptions, updateContact, dealHistory, editedContacts, pushChanges, environments };
+/**
+ * Report a finished automatic run to Orchard: POST /desktop/checkins with the body from
+ * lib/autorun.js checkinPayload. Orchard uses these to tell when a job missed its run.
+ */
+async function checkin(body) {
+  return request("POST", "/desktop/checkins", body);
+}
+
+/**
+ * The jobs Orchard expects to check in, and whether each missed its run:
+ * { jobs: [{ key, name, enabled, last_checkin_at, last_status, missed, expected_by }] }.
+ * An older Orchard without the endpoint answers 404 (or 405): that is { jobs: [], unsupported: true }.
+ */
+async function heartbeats() {
+  try {
+    const data = await request("GET", "/desktop/heartbeats");
+    return { jobs: Array.isArray(data?.jobs) ? data.jobs : Array.isArray(data?.data?.jobs) ? data.data.jobs : [] };
+  } catch (e) {
+    if (e.status === 404 || e.status === 405) return { jobs: [], unsupported: true };
+    throw e;
+  }
+}
+
+module.exports = { checkin, heartbeats, billingOverview, createContacts, status, isSignedIn, verify, login, logout, sync, contacts, contact, contactOptions, updateContact, dealHistory, editedContacts, pushChanges, environments };

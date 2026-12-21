@@ -276,6 +276,17 @@ dialog.confirm-dialog { width: min(460px, 92vw); }
 .autorun-steps .st.failed, .autorun-steps .st.stopped { color: var(--danger); }
 .autorun-steps .st.running { color: var(--warn); }
 .autorun-steps .st.skipped, .autorun-steps .st.queued { color: var(--muted); }
+.autorun-days { flex-wrap: wrap; gap: 4px 14px; }
+.autorun label.autorun-time { flex: 0 0 140px; }
+#autorunCheckin.failed { color: var(--danger); }
+#autorunCheckin.sent { color: var(--ok); }
+/* Run page: the automatic run's last check-in with Orchard */
+.heartbeat { margin-left: auto; }
+.heartbeat::before { content: "●"; margin-right: 6px; color: var(--muted); }
+.heartbeat.ok::before { color: var(--ok); }
+.heartbeat.partial::before, .heartbeat.missed::before { color: var(--warn); }
+.heartbeat.failed::before { color: var(--danger); }
+.heartbeat.missed { color: var(--warn); }
 
 /* PE outreach: senders prepared as CRM contacts */
 .email-crm { margin-top: 20px; }

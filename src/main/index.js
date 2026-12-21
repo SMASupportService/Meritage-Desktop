@@ -16,6 +16,7 @@ const research = require("./services/contactResearch.service");
 const email = require("./services/email.service");
 const companies = require("./services/companies.service");
 const autorun = require("./services/autorun.service");
+const heartbeat = require("./services/heartbeat.service");
 const updater = require("./services/updater.service");
 const { isAutorunLaunch } = require("./lib/autorun");
 
@@ -75,6 +76,9 @@ app.whenReady().then(() => {
   const atLogin = isAutorunLaunch(process.argv);
   const win = createWindow({ minimized: atLogin });
   autorun.refreshLoginItem();
+  // The weekday schedule (checked every minute) and Orchard's heartbeats (hourly; only while signed in).
+  autorun.startScheduler();
+  heartbeat.start();
   win.webContents.once("did-finish-load", () => updater.start());
   if (atLogin) {
     win.webContents.once("did-finish-load", () => {

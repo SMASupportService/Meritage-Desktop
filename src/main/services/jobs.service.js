@@ -7,6 +7,7 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { SCRIPTS_DIR } = require("../config");
 const { buildJob } = require("../lib/jobs");
+const { resultCollector } = require("../lib/bluebookResult");
 const { scriptEnv } = require("../lib/settings");
 const settings = require("./settings.service");
 
@@ -31,16 +32,24 @@ function checkScripts() {
   }
 }
 
-/** Runs a process, streaming its output to the log. `shown` is what the log says it runs. */
+/**
+ * Runs a process, streaming its output to the log. `shown` is what the log says it runs. The
+ * promise resolves with { code, signal, error?, result? }: result is the last BLUEBOOK_RESULT line
+ * the process printed on stdout (lib/bluebookResult.js), when there was one.
+ */
 function runProcess(job, cmd, args, opts, shown) {
   if (running) throw new Error(`"${running.job}" is still running. Stop it first.`);
   const child = spawn(cmd, args, { ...opts, windowsHide: true });
   let finish;
   const done = new Promise((resolve) => { finish = resolve; });
   running = { child, job, done };
+  const collector = resultCollector();
   send("job:started", { job });
   send("job:output", { stream: "info", text: `> ${shown}\n` });
-  child.stdout.setEncoding("utf8").on("data", (text) => send("job:output", { stream: "stdout", text }));
+  child.stdout.setEncoding("utf8").on("data", (text) => {
+    collector.push(text);
+    send("job:output", { stream: "stdout", text });
+  });
   child.stderr.setEncoding("utf8").on("data", (text) => send("job:output", { stream: "stderr", text }));
   let ended = false;
   const end = (code, signal, error) => {
@@ -48,7 +57,8 @@ function runProcess(job, cmd, args, opts, shown) {
     ended = true;
     running = null;
     send("job:exit", { job, code, signal });
-    finish({ code, signal, ...(error ? { error } : {}) });
+    const result = collector.end();
+    finish({ code, signal, ...(error ? { error } : {}), ...(result ? { result } : {}) });
   };
   child.on("error", (e) => {
     send("job:output", { stream: "stderr", text: `Could not start: ${e.message}\n` });
@@ -66,7 +76,7 @@ function startJob(job, options) {
   return runProcess(job, cmd, script, { cwd: SCRIPTS_DIR, env }, `${job}: ${script.join(" ")}`);
 }
 
-/** Starts a Blue Book job and resolves when it ends: { code, signal, error? }. */
+/** Starts a Blue Book job and resolves when it ends: { code, signal, error?, result? }. */
 async function runJob(job, options) {
   startJob(job, options);
   return running.done;

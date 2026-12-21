@@ -17,6 +17,7 @@ const crm = require("./services/crm.service");
 const research = require("./services/contactResearch.service");
 const email = require("./services/email.service");
 const autorun = require("./services/autorun.service");
+const heartbeat = require("./services/heartbeat.service");
 
 const ROUTES = {
   "settings:get": () => publicView(settings.get(), process.env),
@@ -85,6 +86,8 @@ const ROUTES = {
   "autorun:save": (_e, input) => autorun.save(input),
   "autorun:run": () => autorun.run({ reason: "manual" }),
   "autorun:stop": () => autorun.stop(),
+  // Orchard's heartbeats (last check-in, missed runs), shown on the Run page.
+  "heartbeat:refresh": () => heartbeat.refresh(),
 
   // New versions of the app.
   "update:status": () => updater.status(),

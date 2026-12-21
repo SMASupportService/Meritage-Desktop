@@ -6,6 +6,7 @@ import { jobExitText } from "./shared/lib/format.js";
 import { output, mirrorToToolLog } from "./features/run-jobs/log.js";
 import { setRunning, startJob } from "./features/run-jobs/jobs.js";
 import { initRunJobs, loadStats, loadMeta } from "./features/run-jobs/runJobs.js";
+import { initHeartbeat, loadHeartbeat } from "./features/run-jobs/heartbeat.js";
 import { initCompanies, loadCompanies } from "./features/companies/companies.js";
 import { initContacts, loadContacts, resetContacts } from "./features/contacts/contacts.js";
 import { initResearch } from "./features/contacts/research.js";
@@ -34,6 +35,7 @@ $$(".nav").forEach((btn) =>
 
 initClock();
 initRunJobs();
+initHeartbeat();
 initCompanies();
 initContacts({ sessionEnded });
 initResearch();
@@ -75,6 +77,7 @@ initAuth({
     loadStats();
     loadMeta();
     loadUpdates();
+    loadHeartbeat();
   },
   onSignedOut: () => {
     signedIn = false;

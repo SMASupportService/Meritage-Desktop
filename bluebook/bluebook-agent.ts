@@ -38,7 +38,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import * as cheerio from "cheerio";
-import { openDatabase, normalizeWebsite, parseEmails } from "./bluebook-search.ts";
+import { openDatabase, normalizeWebsite, parseEmails, printResult } from "./bluebook-search.ts";
 
 const MODEL = "claude-opus-5-5";
 // Published rates for estimating spend: Claude Opus 5.5 $4 / $20 per million input / output
@@ -99,6 +99,7 @@ interface CompanyRow {
   phone: string | null;
   website: string | null;
   trades: string | null;
+  had_emails?: boolean;
 }
 
 interface Usage {
@@ -662,7 +663,8 @@ async function main() {
   const limit = values.limit ? `LIMIT ${Math.floor(Number(values.limit))}` : "";
   const { rows } = await db.query<CompanyRow>(
     `SELECT c.proview_id, c.company, c.city_state_zip, c.phone, c.website,
-            (SELECT string_agg(t.trade_name, ', ') FROM company_trades t WHERE t.proview_id = c.proview_id) AS trades
+            (SELECT string_agg(t.trade_name, ', ') FROM company_trades t WHERE t.proview_id = c.proview_id) AS trades,
+            (c.emails IS NOT NULL) AS had_emails
      FROM companies c
      WHERE c.details_checked_at IS NOT NULL
        AND (c.website IS NULL OR (c.emails IS NULL AND c.emails_checked_at IS NOT NULL))
@@ -675,6 +677,9 @@ async function main() {
   let done = 0;
   let foundSite = 0;
   let foundEmail = 0;
+  let emailsSaved = 0; // addresses written (emails are only filled when the company had none)
+  let verifiedEmails = 0; // of those, from "high" confidence findings (see RESULT_PREFIX)
+  let researched = 0; // companies that got an answer
   let next = 0;
 
   async function worker() {
@@ -696,9 +701,14 @@ async function main() {
         console.error(`(${done}/${rows.length}) ${c.company}: no answer, will retry next run`);
         continue; // leave unchecked so the next run tries again
       }
+      researched++;
       const { website, emails } = clean(finding);
       if (website && !c.website) foundSite++;
       if (emails.length) foundEmail++;
+      if (emails.length && !c.had_emails) {
+        emailsSaved += emails.length;
+        if (finding.confidence === "high") verifiedEmails += emails.length;
+      }
       console.error(
         `(${done}/${rows.length}) ${c.company} [${finding.confidence}]: ` +
           `${website ?? "no website"} | ${emails.join(", ") || "no email"} | ${spent(usage)}`,
@@ -730,6 +740,12 @@ async function main() {
       `${usage.searches} web searches, ${usage.input + usage.cacheRead + usage.cacheWrite} input / ` +
       `${usage.output} output tokens${api ? `, estimated cost ~$${cost(usage).toFixed(2)}` : ", no API charges"}.`,
   );
+  printResult({
+    mode: "agent", records_processed: researched, new_records: 0, emails_found: emailsSaved,
+    verified_emails: verifiedEmails, candidates: rows.length, websites_found: foundSite,
+    companies_with_email: foundEmail, provider, web_searches: usage.searches,
+    ...(api ? { estimated_cost_usd: Number(cost(usage).toFixed(2)) } : {}),
+  });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
